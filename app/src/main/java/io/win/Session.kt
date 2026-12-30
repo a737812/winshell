@@ -6,8 +6,8 @@ import java.io.InputStreamReader
 import java.io.OutputStream
 
 /**
- * 终端会话：优先 exec 打包在 APK 里的自研 winsh（libwinsh.so，实际是 aarch64 可执行文件），
- * 失败则回退到 /system/bin/sh。行编辑在 App 侧做（管道模式没有 tty 回显）。
+ * 终端会话：优先 exec 打包在 APK 里的自研 winsh（libwinsh.so），失败回退 /system/bin/sh。
+ * 工作目录 = C: 盘根（files/c）。
  */
 class Session(
     private val prefix: Prefix,
@@ -28,15 +28,19 @@ class Session(
 
     private fun tryStart(exe: String, label: String): Boolean {
         val pb = ProcessBuilder(exe)
-        pb.directory(prefix.homeDir)
+        pb.directory(prefix.driveC)
         pb.redirectErrorStream(true)
         val env = pb.environment()
-        env["HOME"] = prefix.homeDir.absolutePath
+        env["HOME"] = prefix.userDir.absolutePath
         env["PREFIX"] = prefix.usrDir.absolutePath
         env["TMPDIR"] = prefix.tmpDir.absolutePath
         env["TERM"] = "xterm-256color"
         env["SHELL"] = exe
         env["WINSHELL_VERSION"] = Version.NAME
+        env["WINEPREFIX"] = prefix.filesDir.absolutePath
+        env["WINSHELL_DRIVE_C"] = prefix.driveC.absolutePath
+        env["WINSHELL_DRIVE_D"] = prefix.driveD.absolutePath
+        env["WINSHELL_DRIVE_E"] = prefix.driveE.absolutePath
         env["PATH"] = prefix.binDir.absolutePath + ":/system/bin:/system/xbin:/vendor/bin"
         return try {
             val p = pb.start()

@@ -470,7 +470,8 @@ impl Interp {
             Some(v) => v,
             None => return (0, format!("{}\r\n", prompt_cwd())),
         };
-        match env::set_current_dir(t) {
+        let mapped = win_path(t);
+        match env::set_current_dir(&mapped) {
             Ok(_) => (0, String::new()),
             Err(_) => (1, format!("系统找不到指定的路径: {}\r\n", t)),
         }
@@ -484,11 +485,11 @@ impl Interp {
             }
             target = Some(a);
         }
-        let path = target.map(|s| s.as_str()).unwrap_or(".");
+        let path = win_path(target.map(|s| s.as_str()).unwrap_or("."));
         let mut out = String::new();
         out.push_str(" 驱动器 C 中的卷是 WinShell\r\n");
         out.push_str(&format!(" 目录: {}\r\n\r\n", prompt_cwd()));
-        match fs::read_dir(path) {
+        match fs::read_dir(&path) {
             Ok(rd) => {
                 let mut entries: Vec<_> = rd.flatten().collect();
                 entries.sort_by_key(|e| e.file_name());
@@ -525,7 +526,8 @@ impl Interp {
             return (1, "命令语法不正确。\r\n".to_string());
         }
         for f in args {
-            match fs::read(f) {
+            let fpath = win_path(f);
+            match fs::read(&fpath) {
                 Ok(b) => out.push_str(&String::from_utf8_lossy(&b)),
                 Err(_) => {
                     code = 1;
@@ -1107,9 +1109,42 @@ impl Interp {
 // ---------- 工具函数 ----------
 
 fn prompt_cwd() -> String {
-    env::current_dir()
-        .map(|p| p.display().to_string())
-        .unwrap_or_else(|_| "?".to_string())
+    let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let s = cwd.display().to_string();
+    if s.contains(':') {
+        return s;
+    }
+    for d in ["C", "D", "E"] {
+        if let Ok(root) = env::var(format!("WINSHELL_DRIVE_{}", d)) {
+            let root = root.trim_end_matches('/');
+            if s == root {
+                return format!("{}:\\", d);
+            }
+            if let Some(rest) = s.strip_prefix(&format!("{}/", root)) {
+                return format!("{}:\\{}", d, rest.replace('/', "\\"));
+            }
+        }
+    }
+    s
+}
+
+/// 把 Windows 风格路径（C:\Windows 等）映射到私有目录的真实路径
+fn win_path(p: &str) -> String {
+    let b = p.as_bytes();
+    if b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic() {
+        let drive = (b[0] as char).to_ascii_uppercase();
+        let rest = p[2..].trim_start_matches(|c| c == '\\' || c == '/');
+        if let Ok(root) = env::var(format!("WINSHELL_DRIVE_{}", drive)) {
+            let mut pb = PathBuf::from(&root);
+            for part in rest.split(|c| c == '\\' || c == '/') {
+                if !part.is_empty() && part != "." {
+                    pb.push(part);
+                }
+            }
+            return pb.display().to_string();
+        }
+    }
+    p.replace('\\', "/")
 }
 
 fn is_cmp_op(s: &str) -> bool {
@@ -1524,6 +1559,15 @@ fn main() {
             return;
         }
     }
+    std::panic::set_hook(Box::new(|info| {
+        let msg = format!("winsh panic: {}\r\n", info);
+        eprint!("{}", msg);
+        if let Ok(p) = env::var("WINSHELL_CRASH_LOG") {
+            if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&p) {
+                let _ = f.write_all(msg.as_bytes());
+            }
+        }
+    }));
     let mut it = Interp::new();
     if let Some(pos) = args.iter().position(|a| a == "-c") {
         if let Some(cmd) = args.get(pos + 1) {
