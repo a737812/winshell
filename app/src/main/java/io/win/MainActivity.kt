@@ -5,9 +5,11 @@ import android.graphics.Color
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.io.File
 
 class MainActivity : Activity() {
 
@@ -16,6 +18,11 @@ class MainActivity : Activity() {
     private lateinit var prefix: Prefix
     private lateinit var ctrlKey: TextView
     private var ctrlDown = false
+
+    private val lineBuf = StringBuilder()
+    private val history = ArrayList<String>()
+    private var histIdx = -1
+    private var histDraft = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -27,22 +34,144 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#0B1424"))
         }
-        term = TerminalView(this).apply {
-            onInput = { s -> sendInput(s) }
-        }
+        term = TerminalView(this)
         root.addView(term, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(buildKeyBar())
         setContentView(root)
 
+        installSink()
         term.feed(prefix.banner())
 
         session = Session(
             prefix,
+            File(applicationInfo.nativeLibraryDir),
             onOutput = { out -> runOnUiThread { term.feed(out) } },
             onExit = { code -> runOnUiThread { term.feed("\r\n[会话结束 exit=$code]\r\n") } }
         )
         session.start()
+        term.feed("  shell  : " + session.shellLabel + "\r\n\r\n")
         term.requestFocus()
+    }
+
+    private fun installSink() {
+        term.sink = object : TerminalView.InputSink {
+            override fun onText(s: String) {
+                if (ctrlDown) {
+                    ctrlDown = false
+                    resetCtrlKey()
+                    val c = s.firstOrNull()
+                    if (c != null) {
+                        ctrlKeyChar(c.lowercaseChar())
+                        return
+                    }
+                }
+                for (ch in s) {
+                    if (ch == '\n' || ch == '\r') {
+                        this@MainActivity.onEnter()
+                    } else if (ch >= ' ') {
+                        lineBuf.append(ch)
+                        term.feed(ch.toString())
+                    }
+                }
+            }
+
+            override fun onBackspace() {
+                if (lineBuf.isNotEmpty()) {
+                    lineBuf.deleteCharAt(lineBuf.length - 1)
+                    term.feed("\b")
+                }
+            }
+
+            override fun onEnter() {
+                this@MainActivity.onEnter()
+            }
+
+            override fun onTab() {
+                // Tab 补全后续接 winsh 命令表
+            }
+
+            override fun onEscape() {
+                clearLine()
+            }
+
+            override fun onArrow(keyCode: Int) {
+                when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP -> historyPrev()
+                    KeyEvent.KEYCODE_DPAD_DOWN -> historyNext()
+                }
+            }
+
+            override fun onCtrl(key: Char) {
+                ctrlKeyChar(key)
+            }
+        }
+    }
+
+    private fun onEnter() {
+        if (!::session.isInitialized) return
+        val cmd = lineBuf.toString()
+        lineBuf.setLength(0)
+        if (cmd.isNotBlank()) {
+            if (history.isEmpty() || history[history.size - 1] != cmd) {
+                history.add(cmd)
+                if (history.size > 300) history.removeAt(0)
+            }
+        }
+        histIdx = -1
+        term.feed("\r\n")
+        session.write(cmd + "\n")
+    }
+
+    private fun clearLine() {
+        lineBuf.setLength(0)
+        term.feed("\r\u001b[K")
+    }
+
+    private fun replaceLine(s: String) {
+        lineBuf.setLength(0)
+        lineBuf.append(s)
+        term.feed("\r" + s + "\u001b[K")
+    }
+
+    private fun historyPrev() {
+        if (history.isEmpty()) return
+        if (histIdx == -1) {
+            histDraft = lineBuf.toString()
+            histIdx = history.size - 1
+        } else if (histIdx > 0) {
+            histIdx--
+        } else {
+            return
+        }
+        replaceLine(history[histIdx])
+    }
+
+    private fun historyNext() {
+        if (histIdx == -1) return
+        if (histIdx < history.size - 1) {
+            histIdx++
+            replaceLine(history[histIdx])
+        } else {
+            histIdx = -1
+            replaceLine(histDraft)
+        }
+    }
+
+    private fun ctrlKeyChar(c: Char) {
+        when (c) {
+            'c' -> {
+                term.feed("^C")
+                clearLine()
+                term.feed("\r\n")
+            }
+            'l' -> term.feed("\u001b[2J\u001b[H")
+            else -> {
+            }
+        }
+    }
+
+    private fun resetCtrlKey() {
+        ctrlKey.setBackgroundColor(Color.parseColor("#1B2A4A"))
     }
 
     private fun buildKeyBar(): LinearLayout {
@@ -50,7 +179,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(Color.parseColor("#12203A"))
         }
-        val labels = listOf("ESC", "CTRL", "TAB", "←", "↑", "↓", "→", "|", "-")
+        val labels = listOf("ESC", "CTRL", "TAB", "↑", "↓", "←", "→", "|", "⏎")
         for (lab in labels) {
             val tv = TextView(this).apply {
                 text = lab
@@ -73,33 +202,21 @@ class MainActivity : Activity() {
 
     private fun onKey(label: String) {
         when (label) {
-            "ESC" -> sendInput("\u001b")
+            "ESC" -> term.sink?.onEscape()
             "CTRL" -> {
                 ctrlDown = !ctrlDown
                 ctrlKey.setBackgroundColor(
                     Color.parseColor(if (ctrlDown) "#2A4A7A" else "#1B2A4A")
                 )
             }
-            "TAB" -> sendInput("\t")
-            "←" -> sendInput("\u001b[D")
-            "↑" -> sendInput("\u001b[A")
-            "↓" -> sendInput("\u001b[B")
-            "→" -> sendInput("\u001b[C")
-            "|" -> sendInput("|")
-            "-" -> sendInput("-")
+            "TAB" -> term.sink?.onTab()
+            "↑" -> term.sink?.onArrow(KeyEvent.KEYCODE_DPAD_UP)
+            "↓" -> term.sink?.onArrow(KeyEvent.KEYCODE_DPAD_DOWN)
+            "←" -> term.sink?.onArrow(KeyEvent.KEYCODE_DPAD_LEFT)
+            "→" -> term.sink?.onArrow(KeyEvent.KEYCODE_DPAD_RIGHT)
+            "|" -> term.sink?.onText("|")
+            "⏎" -> term.sink?.onEnter()
         }
-    }
-
-    private fun sendInput(s: String) {
-        var out = s
-        if (ctrlDown && s.length == 1) {
-            val c = s[0]
-            if (c in 'a'..'z') out = (c - 'a' + 1).toChar().toString()
-            else if (c in 'A'..'Z') out = (c - 'A' + 1).toChar().toString()
-            ctrlDown = false
-            ctrlKey.setBackgroundColor(Color.parseColor("#1B2A4A"))
-        }
-        session.write(out)
     }
 
     override fun onDestroy() {

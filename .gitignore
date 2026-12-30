@@ -2,6 +2,7 @@
 **/build/
 local.properties
 shell/target/
+app/src/main/jniLibs/
 .idea/
 *.iml
 .DS_Store

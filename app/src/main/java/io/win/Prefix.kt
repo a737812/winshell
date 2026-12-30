@@ -52,16 +52,14 @@ class Prefix(val filesDir: File) {
         try {
             Os.symlink(target, link.absolutePath)
         } catch (_: Exception) {
-            // 已存在或沙盒不允许，忽略
+            // 已存在或不允许，忽略
         }
     }
 
     fun banner(): String = buildString {
         append("\r\n")
         append("  WinShell ").append(Version.NAME).append("  (").append(Version.PACKAGE).append(")\r\n")
-        append("  prefix  : ").append(filesDir.absolutePath).append("\r\n")
-        append("  drive_c : ").append(driveC.absolutePath).append("\r\n")
-        append("  runtime : M1 接入（Wine ARM64EC + FEX）\r\n")
-        append("\r\n")
+        append("  prefix : ").append(filesDir.absolutePath).append("\r\n")
+        append("  drive  : ").append(driveC.absolutePath).append("  (C:)\r\n")
     }
 }

@@ -1,24 +1,33 @@
 package io.win
 
+import java.io.File
 import java.io.InputStream
 import java.io.InputStreamReader
 import java.io.OutputStream
 
 /**
- * 一个终端会话：启动进程、转发输出、写入输入。
- * M0 先挂 /system/bin/sh；M1 接 Wine / winsh。
+ * 终端会话：优先 exec 打包在 APK 里的自研 winsh（libwinsh.so，实际是 aarch64 可执行文件），
+ * 失败则回退到 /system/bin/sh。行编辑在 App 侧做（管道模式没有 tty 回显）。
  */
 class Session(
     private val prefix: Prefix,
+    private val nativeLibDir: File,
     private val onOutput: (String) -> Unit,
     private val onExit: (Int) -> Unit
 ) {
     @Volatile private var proc: Process? = null
     @Volatile private var out: OutputStream? = null
     @Volatile private var alive = false
+    @Volatile var shellLabel: String = ""
 
     fun start() {
-        val pb = ProcessBuilder("/system/bin/sh")
+        val winsh = File(nativeLibDir, "libwinsh.so")
+        if (winsh.exists() && tryStart(winsh.absolutePath, "winsh " + Version.NAME)) return
+        tryStart("/system/bin/sh", "/system/bin/sh")
+    }
+
+    private fun tryStart(exe: String, label: String): Boolean {
+        val pb = ProcessBuilder(exe)
         pb.directory(prefix.homeDir)
         pb.redirectErrorStream(true)
         val env = pb.environment()
@@ -26,14 +35,15 @@ class Session(
         env["PREFIX"] = prefix.usrDir.absolutePath
         env["TMPDIR"] = prefix.tmpDir.absolutePath
         env["TERM"] = "xterm-256color"
-        env["SHELL"] = "/system/bin/sh"
+        env["SHELL"] = exe
         env["WINSHELL_VERSION"] = Version.NAME
         env["PATH"] = prefix.binDir.absolutePath + ":/system/bin:/system/xbin:/vendor/bin"
-        try {
+        return try {
             val p = pb.start()
             proc = p
             out = p.outputStream
             alive = true
+            shellLabel = label
             Thread({ readLoop(p.inputStream) }, "winshell-read").start()
             Thread({
                 val code = try {
@@ -44,8 +54,10 @@ class Session(
                 alive = false
                 onExit(code)
             }, "winshell-wait").start()
+            true
         } catch (e: Exception) {
-            onOutput("无法启动会话: ${e.message}\r\n")
+            onOutput("[无法启动 $label: ${e.message}]\r\n")
+            false
         }
     }
 

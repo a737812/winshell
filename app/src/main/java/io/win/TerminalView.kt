@@ -19,35 +19,114 @@ import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputContentInfo
 import android.view.inputmethod.InputMethodManager
+import kotlin.math.abs
 
 /**
- * M0 终端视图：行缓冲 + 基础 ANSI 处理（清屏/清行/OSC 标题忽略），
- * 输入走 InputConnection（IME 文本直接送给进程）。
- * 颜色/滚动等 M5 之前逐步补齐。
+ * 终端视图 v2：
+ *  - 行模型：每条 Line 由 Span 组成（带颜色），支持 \r 覆盖写、\b、\t、\n
+ *  - ANSI：SGR 16 色、清屏 CSI 2J、清行 CSI K、OSC 标题忽略
+ *  - 自动换行（按等宽字符数切块）
+ *  - 触摸拖动滚动历史；点击弹键盘
+ *  - 输入通过 InputSink 交给上层做行编辑
  */
 class TerminalView(context: Context) : View(context) {
 
-    var onInput: ((String) -> Unit)? = null
+    interface InputSink {
+        fun onText(s: String)
+        fun onBackspace()
+        fun onEnter()
+        fun onTab()
+        fun onEscape()
+        fun onArrow(keyCode: Int)
+        fun onCtrl(key: Char)
+    }
 
-    private val completed = ArrayList<String>()
-    private val cur = StringBuilder()
+    var sink: InputSink? = null
+
+    private class Span(val sb: StringBuilder, var color: Int)
+
+    private class Line {
+        val spans = ArrayList<Span>()
+        var len = 0
+        var col = 0
+
+        fun truncate(n: Int) {
+            if (n >= len) return
+            var acc = 0
+            val it = spans.iterator()
+            while (it.hasNext()) {
+                val sp = it.next()
+                val l = sp.sb.length
+                if (acc + l <= n) {
+                    acc += l
+                    continue
+                }
+                if (acc < n) {
+                    sp.sb.setLength(n - acc)
+                    acc = n
+                } else {
+                    it.remove()
+                }
+            }
+            len = n
+            if (col > n) col = n
+        }
+
+        fun put(ch: Char, color: Int) {
+            if (col < len) truncate(col)
+            if (spans.isNotEmpty() && spans[spans.size - 1].color == color) {
+                spans[spans.size - 1].sb.append(ch)
+            } else {
+                val sb = StringBuilder()
+                sb.append(ch)
+                spans.add(Span(sb, color))
+            }
+            len++
+            col++
+        }
+
+        fun backspace() {
+            if (col > 0) {
+                col--
+                truncate(col)
+            }
+        }
+
+        fun clear() {
+            spans.clear()
+            len = 0
+            col = 0
+        }
+    }
+
+    private class Block(val line: Line, val from: Int, val to: Int)
+
+    private val completed = ArrayList<Line>()
+    private var cur = Line()
 
     private var inEsc = false
     private var escOsc = false
     private val esc = StringBuilder()
+    private var curColor = DEFAULT_COLOR
 
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.MONOSPACE
         textSize = 14f * resources.displayMetrics.scaledDensity
-        color = Color.parseColor("#DCE9FF")
+        color = DEFAULT_COLOR
     }
-    private val cursorPaint = Paint().apply { color = Color.parseColor("#4DD6FF") }
-    private val bgColor = Color.parseColor("#0B1424")
+    private val cursorPaint = Paint().apply { color = ACCENT }
+    private val bgColor = Color.BLACK
 
     private var charW = 0f
     private var lineH = 0f
+    private var cols = 0
     private var rows = 0
     private var cursorOn = true
+
+    private var scrollOffset = 0
+    private var downY = 0f
+    private var lastY = 0f
+    private var dragging = false
 
     private val blinker = object : Runnable {
         override fun run() {
@@ -62,8 +141,10 @@ class TerminalView(context: Context) : View(context) {
         isFocusable = true
         isFocusableInTouchMode = true
         charW = textPaint.measureText("M")
+        if (charW <= 0f) charW = 8f
         val fm = textPaint.fontMetrics
         lineH = fm.descent - fm.ascent + fm.leading
+        if (lineH <= 0f) lineH = textPaint.textSize
         postDelayed(blinker, 500)
     }
 
@@ -74,10 +155,12 @@ class TerminalView(context: Context) : View(context) {
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        cols = maxOf(1, (w / charW).toInt())
         rows = maxOf(1, (h / lineH).toInt())
+        invalidate()
     }
 
-    /** 喂入进程输出（可为任意分片） */
+    /** 喂入进程输出（任意分片） */
     fun feed(s: String) {
         for (ch in s) {
             if (inEsc) {
@@ -85,11 +168,10 @@ class TerminalView(context: Context) : View(context) {
                     if (ch == '\u0007' || ch == '\u001b') {
                         escOsc = false
                         inEsc = false
-                        esc.setLength(0)
                     }
                     continue
                 }
-                if (ch == ']') {
+                if (esc.isEmpty() && ch == ']') {
                     escOsc = true
                     continue
                 }
@@ -106,23 +188,22 @@ class TerminalView(context: Context) : View(context) {
                     inEsc = true
                     esc.setLength(0)
                 }
-                '\r' -> cur.setLength(0)
+                '\r' -> cur.col = 0
                 '\n' -> {
-                    completed.add(cur.toString())
-                    cur.setLength(0)
-                    if (completed.size > 4000) {
-                        completed.subList(0, 2000).clear()
-                    }
+                    completed.add(cur)
+                    cur = Line()
+                    if (completed.size > 4000) completed.subList(0, 2000).clear()
+                    scrollOffset = 0
                 }
-                '\b' -> if (cur.isNotEmpty()) cur.setLength(cur.length - 1)
+                '\b' -> cur.backspace()
                 '\t' -> {
                     do {
-                        cur.append(' ')
-                    } while (cur.length % 8 != 0)
+                        cur.put(' ', curColor)
+                    } while (cur.col % 8 != 0)
                 }
                 '\u0007' -> {
                 }
-                else -> if (ch >= ' ') cur.append(ch)
+                else -> if (ch >= ' ') cur.put(ch, curColor)
             }
         }
         invalidate()
@@ -133,41 +214,134 @@ class TerminalView(context: Context) : View(context) {
         val final = seq.last()
         val params = seq.substring(1, seq.length - 1)
         when (final) {
+            'm' -> applySgr(params)
             'J' -> if (params == "2" || params == "3") {
                 completed.clear()
-                cur.setLength(0)
+                cur = Line()
+                scrollOffset = 0
             }
-            'K' -> {
+            'K' -> when (params) {
+                "", "0" -> cur.truncate(cur.col)
+                "2" -> cur.clear()
+                else -> {
+                }
             }
             else -> {
             }
         }
     }
 
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        canvas.drawColor(bgColor)
-        if (rows <= 0) return
-        val fm = textPaint.fontMetrics
-        val maxBody = rows - 1
-        val start = maxOf(0, completed.size - maxBody)
-        var y = -fm.ascent
-        for (i in start until completed.size) {
-            canvas.drawText(completed[i], 0f, y, textPaint)
-            y += lineH
+    private fun applySgr(params: String) {
+        if (params.isEmpty()) {
+            curColor = DEFAULT_COLOR
+            return
         }
-        canvas.drawText(cur.toString(), 0f, y, textPaint)
-        if (cursorOn) {
-            val x = cur.length * charW
-            canvas.drawRect(x, y + fm.ascent, x + charW, y + fm.descent, cursorPaint)
+        for (p in params.split(';')) {
+            val n = p.toIntOrNull() ?: continue
+            when {
+                n == 0 -> curColor = DEFAULT_COLOR
+                n in 30..37 -> curColor = PALETTE[n - 30]
+                n in 90..97 -> curColor = PALETTE[n - 90 + 8]
+                n == 39 -> curColor = DEFAULT_COLOR
+                else -> {
+                }
+            }
         }
     }
 
+    private fun blocksReversed(out: ArrayList<Block>, line: Line) {
+        if (cols <= 0) return
+        if (line.len == 0) {
+            out.add(Block(line, 0, 0))
+            return
+        }
+        var end = line.len
+        if (end % cols == 0) out.add(Block(line, end, end))
+        while (end > 0) {
+            val from = if (end > cols) end - cols else 0
+            out.add(Block(line, from, end))
+            end = from
+        }
+    }
+
+    private fun drawRange(canvas: Canvas, b: Block, y: Float) {
+        var pos = 0
+        for (sp in b.line.spans) {
+            val l = sp.sb.length
+            val sStart = pos
+            val sEnd = pos + l
+            pos = sEnd
+            if (sEnd <= b.from || sStart >= b.to) continue
+            val a = maxOf(sStart, b.from)
+            val z = minOf(sEnd, b.to)
+            textPaint.color = sp.color
+            canvas.drawText(sp.sb, a - sStart, z - sStart, (a - b.from) * charW, y, textPaint)
+        }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        canvas.drawColor(bgColor)
+        if (rows <= 0 || cols <= 0) return
+
+        val blocks = ArrayList<Block>()
+        blocksReversed(blocks, cur)
+        var idx = completed.size - 1
+        while (idx >= 0 && blocks.size < rows + scrollOffset) {
+            blocksReversed(blocks, completed[idx])
+            idx--
+        }
+        val maxOffset = maxOf(0, blocks.size - rows)
+        if (scrollOffset > maxOffset) scrollOffset = maxOffset
+
+        val n = minOf(rows, blocks.size - scrollOffset)
+        val fm = textPaint.fontMetrics
+        var y = -fm.ascent
+        for (k in 0 until n) {
+            drawRange(canvas, blocks[n - 1 - k + scrollOffset], y)
+            y += lineH
+        }
+
+        if (cursorOn && scrollOffset == 0 && n > 0 && blocks[0].line === cur) {
+            val b = blocks[0]
+            val cx = (cur.col - b.from) * charW
+            val cy = -fm.ascent + (n - 1) * lineH
+            canvas.drawRect(cx, cy + fm.ascent, cx + charW, cy + fm.descent, cursorPaint)
+        }
+    }
+
+    private fun showIme() {
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.action == MotionEvent.ACTION_UP) {
-            requestFocus()
-            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-            imm.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downY = event.y
+                lastY = event.y
+                dragging = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (abs(event.y - downY) > 16f) dragging = true
+                if (dragging) {
+                    val dy = event.y - lastY
+                    val step = (dy / lineH).toInt()
+                    if (step != 0) {
+                        scrollOffset = maxOf(0, scrollOffset + step)
+                        lastY += step * lineH
+                        invalidate()
+                    }
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                if (!dragging) {
+                    requestFocus()
+                    showIme()
+                    val im = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                    im?.restartInput(this)
+                }
+            }
         }
         return true
     }
@@ -175,8 +349,9 @@ class TerminalView(context: Context) : View(context) {
     override fun onCheckIsTextEditor(): Boolean = true
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
-        outAttrs.inputType =
-            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+        outAttrs.inputType = InputType.TYPE_CLASS_TEXT or
+            InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+            InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
         outAttrs.imeOptions = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION
         return TermInputConnection()
     }
@@ -187,51 +362,55 @@ class TerminalView(context: Context) : View(context) {
         override fun getSelectedText(flags: Int): CharSequence? = null
         override fun getCursorCapsMode(reqModes: Int): Int = 0
         override fun getExtractedText(request: ExtractedTextRequest?, flags: Int): ExtractedText? = null
+
         override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
-            if (beforeLength > 0) {
-                val sb = StringBuilder()
-                repeat(beforeLength) { sb.append('\u007f') }
-                onInput?.invoke(sb.toString())
-            }
+            repeat(maxOf(0, beforeLength)) { sink?.onBackspace() }
             return true
         }
+
         override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean =
             deleteSurroundingText(beforeLength, afterLength)
-        override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean {
-            if (text != null && text.isNotEmpty()) onInput?.invoke(text.toString())
-            return true
-        }
+
+        override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean = true
         override fun setComposingRegion(start: Int, end: Int): Boolean = true
         override fun finishComposingText(): Boolean = true
+
         override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
-            if (text != null) onInput?.invoke(text.toString())
+            if (text != null) sink?.onText(text.toString())
             return true
         }
+
         override fun commitCompletion(text: CompletionInfo?): Boolean = false
         override fun commitCorrection(correctionInfo: CorrectionInfo?): Boolean = false
         override fun setSelection(start: Int, end: Int): Boolean = true
-        override fun performEditorAction(editorAction: Int): Boolean = true
+        override fun performEditorAction(editorAction: Int): Boolean {
+            sink?.onEnter()
+            return true
+        }
         override fun performContextMenuAction(id: Int): Boolean = true
         override fun beginBatchEdit(): Boolean = true
         override fun endBatchEdit(): Boolean = true
+
         override fun sendKeyEvent(event: KeyEvent?): Boolean {
-            if (event == null || event.action != KeyEvent.ACTION_DOWN) return true
+            if (event == null) return true
+            if (event.action != KeyEvent.ACTION_DOWN) return true
             when (event.keyCode) {
-                KeyEvent.KEYCODE_ENTER -> onInput?.invoke("\r")
-                KeyEvent.KEYCODE_DEL -> onInput?.invoke("\u007f")
-                KeyEvent.KEYCODE_TAB -> onInput?.invoke("\t")
-                KeyEvent.KEYCODE_DPAD_UP -> onInput?.invoke("\u001b[A")
-                KeyEvent.KEYCODE_DPAD_DOWN -> onInput?.invoke("\u001b[B")
-                KeyEvent.KEYCODE_DPAD_RIGHT -> onInput?.invoke("\u001b[C")
-                KeyEvent.KEYCODE_DPAD_LEFT -> onInput?.invoke("\u001b[D")
-                KeyEvent.KEYCODE_ESCAPE -> onInput?.invoke("\u001b")
+                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> sink?.onEnter()
+                KeyEvent.KEYCODE_DEL -> sink?.onBackspace()
+                KeyEvent.KEYCODE_TAB -> sink?.onTab()
+                KeyEvent.KEYCODE_DPAD_UP -> sink?.onArrow(KeyEvent.KEYCODE_DPAD_UP)
+                KeyEvent.KEYCODE_DPAD_DOWN -> sink?.onArrow(KeyEvent.KEYCODE_DPAD_DOWN)
+                KeyEvent.KEYCODE_DPAD_RIGHT -> sink?.onArrow(KeyEvent.KEYCODE_DPAD_RIGHT)
+                KeyEvent.KEYCODE_DPAD_LEFT -> sink?.onArrow(KeyEvent.KEYCODE_DPAD_LEFT)
+                KeyEvent.KEYCODE_ESCAPE -> sink?.onEscape()
                 else -> {
                     val c = event.unicodeChar
-                    if (c != 0) onInput?.invoke(String(Character.toChars(c)))
+                    if (c != 0) sink?.onText(String(Character.toChars(c)))
                 }
             }
             return true
         }
+
         override fun clearMetaKeyStates(states: Int): Boolean = true
         override fun reportFullscreenMode(enabled: Boolean): Boolean = true
         override fun performPrivateCommand(action: String?, data: Bundle?): Boolean = false
@@ -240,5 +419,16 @@ class TerminalView(context: Context) : View(context) {
         override fun closeConnection() {
         }
         override fun commitContent(inputContentInfo: InputContentInfo, flags: Int, opts: Bundle?): Boolean = false
+    }
+
+    companion object {
+        private val DEFAULT_COLOR = Color.parseColor("#DCE9FF")
+        private val ACCENT = Color.parseColor("#4DD6FF")
+        private val PALETTE = intArrayOf(
+            0xFFCCCCCC.toInt(), 0xFFE74856.toInt(), 0xFF16C60C.toInt(), 0xFFF9F1A5.toInt(),
+            0xFF3B78FF.toInt(), 0xFFB4009E.toInt(), 0xFF61D6D6.toInt(), 0xFFF2F2F2.toInt(),
+            0xFF686868.toInt(), 0xFFFF6E6E.toInt(), 0xFF5CFF5C.toInt(), 0xFFFFFF6E.toInt(),
+            0xFF6EA8FF.toInt(), 0xFFFF6EFF.toInt(), 0xFF8DFFFF.toInt(), 0xFFFFFFFF.toInt()
+        )
     }
 }
