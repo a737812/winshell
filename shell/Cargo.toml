@@ -1,0 +1,17 @@
+[package]
+name = "winsh"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "WinShell's own cmd-compatible shell"
+authors = ["WinShell contributors"]
+
+[[bin]]
+name = "winsh"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true
+panic = "abort"
