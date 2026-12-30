@@ -239,6 +239,6 @@ class TerminalView(context: Context) : View(context) {
         override fun getHandler(): Handler? = null
         override fun closeConnection() {
         }
-        override fun commitContent(inputContentInfo: InputContentInfo?, flags: Int, opts: Bundle?): Boolean = false
+        override fun commitContent(inputContentInfo: InputContentInfo, flags: Int, opts: Bundle?): Boolean = false
     }
 }
