@@ -81,6 +81,32 @@ impl Interp {
                     i += 2;
                     continue;
                 }
+                if i + 1 < chars.len() {
+                    let n = chars[i + 1];
+                    if n.is_ascii_digit() {
+                        out.push_str(&self.expand_var(&n.to_string()).unwrap_or_default());
+                        i += 2;
+                        continue;
+                    }
+                    if n == '*' {
+                        out.push_str(&self.expand_var("*").unwrap_or_default());
+                        i += 2;
+                        continue;
+                    }
+                    if n == '~' {
+                        let mut j = i + 2;
+                        while j < chars.len() && chars[j].is_ascii_alphabetic() {
+                            j += 1;
+                        }
+                        if j < chars.len() && chars[j].is_ascii_digit() {
+                            j += 1;
+                        }
+                        let spec: String = chars[i + 2..j].iter().collect();
+                        out.push_str(&self.expand_modifier(&spec));
+                        i = j;
+                        continue;
+                    }
+                }
                 if let Some(j) = (i + 1..chars.len()).find(|&k| chars[k] == '%') {
                     let name: String = chars[i + 1..j].iter().collect();
                     if name.is_empty() {
