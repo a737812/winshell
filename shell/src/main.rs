@@ -871,20 +871,25 @@ impl Interp {
         let mut parts: Vec<String> = Vec::new();
         let mut open = false;
         while i < t.len() {
-            let tok = &t[i];
+            let tok = t[i].clone();
             i += 1;
             if !open {
                 if let Some(p) = tok.find('(') {
                     open = true;
-                    parts.push(tok[p + 1..].to_string());
+                    let rest = &tok[p + 1..];
+                    if let Some(q) = rest.find(')') {
+                        parts.push(rest[..q].to_string());
+                        break;
+                    }
+                    parts.push(rest.to_string());
                 }
                 continue;
             }
-            if let Some(p) = tok.find(')') {
-                parts.push(tok[..p].to_string());
+            if let Some(q) = tok.find(')') {
+                parts.push(tok[..q].to_string());
                 break;
             }
-            parts.push(tok.clone());
+            parts.push(tok);
         }
         let collector = parts.join(" ").trim().to_string();
         if i < t.len() && t[i].eq_ignore_ascii_case("do") {
