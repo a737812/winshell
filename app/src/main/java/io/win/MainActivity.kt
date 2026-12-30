@@ -50,6 +50,16 @@ class MainActivity : Activity() {
         )
         session.start()
         term.feed("  shell  : " + session.shellLabel + "\r\n\r\n")
+        val store = ComponentStore(prefix)
+        if (!store.isWineInstalled()) {
+            Thread({
+                try {
+                    store.install(ComponentStore.WINE) { m -> runOnUiThread { term.feed(m) } }
+                } catch (t: Throwable) {
+                    runOnUiThread { term.feed("[wine install failed: ${t.message}]\r\n") }
+                }
+            }, "wine-install").start()
+        }
         term.requestFocus()
     }
 

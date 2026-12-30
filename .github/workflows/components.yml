@@ -30,7 +30,13 @@ jobs:
           tar -tf "dist/${{ inputs.name }}" | awk -F/ '{print $1}' | sort | uniq -c | sort -rn | head -30
           echo "=== first entries ==="
           tar -tf "dist/${{ inputs.name }}" | head -40
-          cd dist && sha256sum "${{ inputs.name }}" > "${{ inputs.name }}.sha256"
+          # 额外重打包成 tar.gz（Android 端 Kotlin 内置 GZIP 可解）
+          mkdir -p repack
+          tar -xf "dist/${{ inputs.name }}" -C repack
+          tar -czf "dist/${{ inputs.name }}.tar.gz" -C repack .
+          rm -rf repack
+          ls -lh dist
+          cd dist && sha256sum * > SHA256SUMS.txt
 
       - name: Publish to components release
         env:

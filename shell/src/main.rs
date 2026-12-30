@@ -986,7 +986,29 @@ impl Interp {
         args: &[String],
         stdin_data: Option<&str>,
     ) -> (i32, String) {
-        let mut c = Command::new(name);
+        // Android: 私有目录里的可执行文件不能直接 execve → 走 /system/bin/linker64
+        let mut program = name.to_string();
+        let mut pre: Vec<String> = Vec::new();
+        if let Ok(linker) = env::var("WINSHELL_LINKER64") {
+            if let Ok(pbin) = env::var("WINSHELL_PREFIX_BIN") {
+                let found = if name.contains('/') {
+                    Some(PathBuf::from(name))
+                } else {
+                    env::split_paths(&env::var("PATH").unwrap_or_default())
+                        .map(|d| d.join(name))
+                        .find(|p| p.is_file())
+                };
+                if let Some(p) = found {
+                    let ps = p.display().to_string();
+                    if ps.starts_with(&pbin) {
+                        pre.push(ps);
+                        program = linker;
+                    }
+                }
+            }
+        }
+        let mut c = Command::new(&program);
+        c.args(&pre);
         c.args(args);
         c.stdin(if stdin_data.is_some() {
             Stdio::piped()
