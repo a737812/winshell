@@ -1,0 +1,40 @@
+name: components
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: wcp url to fetch
+        required: true
+      name:
+        description: asset file name
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download & inspect
+        run: |
+          mkdir -p dist
+          curl -fSL --retry 5 -o "dist/${{ inputs.name }}" "${{ inputs.url }}"
+          ls -lh dist
+          echo "=== profile.json ==="
+          tar -xOf "dist/${{ inputs.name }}" profile.json 2>/dev/null | head -80 || echo "no profile.json"
+          echo "=== top level entries ==="
+          tar -tf "dist/${{ inputs.name }}" | awk -F/ '{print $1}' | sort | uniq -c | sort -rn | head -30
+          echo "=== first entries ==="
+          tar -tf "dist/${{ inputs.name }}" | head -40
+          cd dist && sha256sum "${{ inputs.name }}" > "${{ inputs.name }}.sha256"
+
+      - name: Publish to components release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view components >/dev/null 2>&1 || gh release create components --title "Components" --notes "WinShell components (wine / fex / dxvk / vkd3d / turnip / winkrnl)"
+          gh release upload components dist/* --clobber
