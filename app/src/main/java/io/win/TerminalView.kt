@@ -171,9 +171,22 @@ class TerminalView(context: Context) : View(context) {
                     }
                     continue
                 }
-                if (esc.isEmpty() && ch == ']') {
-                    escOsc = true
-                    continue
+                if (esc.isEmpty()) {
+                    when (ch) {
+                        ']' -> {
+                            escOsc = true
+                            continue
+                        }
+                        '[' -> {
+                            esc.append('[')
+                            continue
+                        }
+                        else -> {
+                            // ESC 后跟单字符（ESC 7 / ESC = / ESC c 等）：忽略该序列
+                            inEsc = false
+                            continue
+                        }
+                    }
                 }
                 esc.append(ch)
                 if (ch in '@'..'~') {
@@ -210,7 +223,7 @@ class TerminalView(context: Context) : View(context) {
     }
 
     private fun handleEsc(seq: String) {
-        if (!seq.startsWith("[")) return
+        if (seq.length < 2 || !seq.startsWith("[")) return
         val final = seq.last()
         val params = seq.substring(1, seq.length - 1)
         when (final) {
