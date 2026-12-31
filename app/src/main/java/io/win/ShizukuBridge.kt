@@ -77,7 +77,15 @@ object ShizukuBridge {
     fun exec(args: List<String>): String? {
         if (!hasPermission()) return null
         return try {
-            val p = Shizuku.newProcess(args.toTypedArray(), null, "/")
+            // API 13.1.5 把 newProcess 标成了 private：用反射调用公开过的同一实现
+            val m = Shizuku::class.java.getDeclaredMethod(
+                "newProcess",
+                Array<String>::class.java,
+                Array<String>::class.java,
+                String::class.java
+            )
+            m.isAccessible = true
+            val p = m.invoke(null, args.toTypedArray(), null, "/") as Process
             val err = StringBuilder()
             val t = Thread {
                 try {
