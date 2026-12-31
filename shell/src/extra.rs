@@ -144,6 +144,7 @@ impl Interp {
             "setx" => Some(self.x_setx(args)),
             "help" => Some(self.x_help()),
             "logo" => Some(x_logo()),
+            "doskey" => Some(self.x_doskey(args)),
             "net" => Some((
                 0,
                 "此环境中 net 命令不可用（网络由 Android 提供）。\r\n".to_string(),
@@ -721,6 +722,35 @@ impl Interp {
         (0, "成功: 指定的值已保存。\r\n".to_string())
     }
 
+    fn x_doskey(&mut self, args: &[String]) -> (i32, String) {
+        if args.is_empty() {
+            return (0, String::new());
+        }
+        let raw = args.join(" ");
+        if raw.eq_ignore_ascii_case("/macros") || raw.eq_ignore_ascii_case("/m") {
+            let mut out = String::new();
+            for (k, v) in self.macros.iter() {
+                out.push_str(&format!("{}={}\r\n", k, v));
+            }
+            return (0, out);
+        }
+        if raw.eq_ignore_ascii_case("/history") {
+            return (0, String::new());
+        }
+        let eqs = raw.find('=');
+        if let Some(eq) = eqs {
+            let k = raw[..eq].trim().to_ascii_lowercase();
+            let v = raw[eq + 1..].trim().to_string();
+            if v.is_empty() {
+                self.macros.remove(&k);
+            } else {
+                self.macros.insert(k, v);
+            }
+            return (0, String::new());
+        }
+        (0, String::new())
+    }
+
     fn x_help(&mut self) -> (i32, String) {
         let internal = "ASSOC ATTRIB BREAK CALL CD/CHDIR CHCP CLS CMD COLOR COMP COPY DATE DEL/ERASE DIR\r\n\
              DOSKEY ECHO ENDLOCAL EXIT FC FIND FINDSTR FOR FTYPE GOTO HELP IF LABEL MD/MKDIR\r\n\
@@ -869,6 +899,20 @@ fn dir_list(dir: &Path, bare: bool, recursive: bool, out: &mut String, depth: u3
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn t_doskey_macro() {
+        let mut it = Interp::new();
+        let (_, _) = it.run_line("doskey hi=echo hello");
+        let (c, o) = it.run_line("hi");
+        assert_eq!(c, 0);
+        assert!(o.contains("hello"), "{}", o);
+        let (_, o2) = it.run_line("doskey /macros");
+        assert!(o2.contains("hi=echo hello"), "{}", o2);
+        let (_, _) = it.run_line("doskey hi=");
+        let (_, o3) = it.run_line("doskey /macros");
+        assert!(!o3.contains("hi="), "{}", o3);
+    }
 
     #[test]
     fn t_if_else_block() {

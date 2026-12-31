@@ -53,6 +53,8 @@ struct Interp {
     pending_goto: Option<String>,
     exit_batch: Option<i32>,
     quit: Option<i32>,
+    macros: HashMap<String, String>,
+    macro_depth: u8,
 }
 
 impl Interp {
@@ -70,6 +72,8 @@ impl Interp {
             pending_goto: None,
             exit_batch: None,
             quit: None,
+            macros: HashMap::new(),
+            macro_depth: 0,
         }
     }
 
@@ -298,6 +302,20 @@ impl Interp {
     fn exec_segment(&mut self, seg: &str, stdin_data: Option<String>) -> (i32, String) {
         let expanded = self.expand(seg);
         let mut tokens = tokenize(&expanded);
+        if let Some(first) = tokens.first() {
+            let key = first.to_ascii_lowercase();
+            if self.macro_depth < 4 {
+                if let Some(m) = self.macros.get(&key).cloned() {
+                    let mut parts: Vec<String> = vec![m];
+                    parts.extend(tokens[1..].iter().cloned());
+                    let line = join_tokens(&parts);
+                    self.macro_depth += 1;
+                    let r = self.exec_segment(&line, stdin_data);
+                    self.macro_depth -= 1;
+                    return r;
+                }
+            }
+        }
         if tokens.is_empty() {
             return (self.errorlevel, String::new());
         }
@@ -1119,6 +1137,31 @@ impl Interp {
         if let Some(r) = crate::sysreal::run_file(name, args) {
             self.errorlevel = r.0;
             return r;
+        }
+        // Windows 语义：无扩展名的命令在当前目录与 PATH 中查找 name.exe/.com/.bat/.cmd
+        if !name.contains('/') && !name.contains('\\') && !name.contains('.') {
+            let mut dirs: Vec<PathBuf> = vec![env::current_dir().unwrap_or_else(|_| PathBuf::from("."))];
+            if let Ok(p) = env::var("PATH") {
+                for d in p.split(':') {
+                    if !d.is_empty() {
+                        dirs.push(PathBuf::from(d));
+                    }
+                }
+            }
+            for d in dirs {
+                for e in [".exe", ".com", ".bat", ".cmd"] {
+                    let cand = d.join(format!("{}{}", name, e));
+                    if cand.is_file() {
+                        if e == ".bat" || e == ".cmd" {
+                            return self.run_batch_file(&cand);
+                        }
+                        if let Some(r) = crate::sysreal::run_file(&cand.display().to_string(), args) {
+                            self.errorlevel = r.0;
+                            return r;
+                        }
+                    }
+                }
+            }
         }
         // Android: 私有目录里的可执行文件不能直接 execve → 走 /system/bin/linker64
         let mut program = name.to_string();

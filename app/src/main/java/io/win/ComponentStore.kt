@@ -45,8 +45,8 @@ class ComponentStore(private val prefix: Prefix) {
         val FEX = Comp(
             "FEX",
             "FEX-Emu aarch64（x64 模块转译）",
-            "fex-generic-aarch64.tar.gz",
-            BASE + "fex-generic-aarch64.tar.gz",
+            "fex-generic-aarch64.wcp.tar.gz",
+            BASE + "fex-generic-aarch64.wcp.tar.gz",
             30,
             "fex.tar.gz",
             "fex",
