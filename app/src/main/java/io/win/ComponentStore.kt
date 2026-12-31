@@ -50,7 +50,7 @@ class ComponentStore(private val prefix: Prefix) {
             30,
             "fex.tar.gz",
             "fex",
-            "FEXInterpreter"
+            "libarm64ecfex.dll"
         )
         val DXVK = Comp(
             "DXVK",
@@ -154,6 +154,17 @@ class ComponentStore(private val prefix: Prefix) {
     private fun finish(c: Comp, log: (String) -> Unit) {
         val bin = File(prefix.usrDir, "bin")
         try {
+            bin.mkdirs()
+            // FEX 的 .wcp 是平铺结构：把两个 FEX DLL 放进 bin/（与 wine 同目录，Wine 从那里加载）
+            if (c.key == "fex") {
+                for (n in listOf("libarm64ecfex.dll", "libwow64fex.dll", "FEXOfflineCompiler64.exe", "FEXOfflineCompiler32.exe")) {
+                    val src = File(prefix.usrDir, n)
+                    if (src.exists()) {
+                        src.copyTo(File(bin, n), overwrite = true)
+                        src.delete()
+                    }
+                }
+            }
             bin.listFiles()?.forEach { it.setExecutable(true, false) }
         } catch (_: Exception) {
         }
