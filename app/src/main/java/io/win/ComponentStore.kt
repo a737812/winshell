@@ -80,7 +80,7 @@ class ComponentStore(private val prefix: Prefix) {
             25,
             "turnip.tar.gz",
             "turnip",
-            "vulkan.turnip.so"
+            "libvulkan_freedreno.so"
         )
         val XSERVER = Comp(
             "XSERVER",
@@ -111,6 +111,9 @@ class ComponentStore(private val prefix: Prefix) {
         val w = File(prefix.usrDir, "bin/wine")
         return c.key == "wine" && w.exists()
     }
+
+    /** 内置在 APK assets 里的组件数量（引导页展示用） */
+    fun builtinCount(): Int = CATALOG.count { hasBuiltin(it) }
 
     fun hasBuiltin(c: Comp): Boolean {
         val am = assetManager ?: return false

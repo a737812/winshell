@@ -45,16 +45,32 @@ jobs:
           mkdir -p app/src/main/jniLibs/arm64-v8a
           cp shell/target/aarch64-linux-android/release/winsh app/src/main/jniLibs/arm64-v8a/libwinsh.so
 
-      - name: Bundle built-in Wine component (assets)
-        continue-on-error: true
+      - name: Bundle built-in components (assets, offline install)
         run: |
           mkdir -p app/src/main/assets
-          URL="https://github.com/a737812/winshell/releases/download/components/wine-proton-exp-11.0-generic.wcp.tar.gz"
-          curl -fL --retry 3 -o app/src/main/assets/wine.wcp.tar.gz "$URL" || true
-          sz=$(stat -c%s app/src/main/assets/wine.wcp.tar.gz 2>/dev/null || echo 0)
-          echo "wine asset size=$sz"
-          if [ "$sz" -lt 1000000 ]; then rm -f app/src/main/assets/wine.wcp.tar.gz; echo "no built-in asset"; fi
-
+          base="https://github.com/a737812/winshell/releases/download/components"
+          fetch() {
+            # fetch <asset-name> <url> <min-bytes> [required]
+            local name="$1" url="$2" min="$3" req="${4:-required}"
+            local out="app/src/main/assets/$name"
+            rm -f "$out"
+            curl -fL --retry 4 --retry-delay 3 --max-time 600 -o "$out" "$url" || true
+            local sz
+            sz=$(stat -c%s "$out" 2>/dev/null || echo 0)
+            echo "$name size=$sz"
+            if [ "$sz" -lt "$min" ]; then
+              rm -f "$out"
+              if [ "$req" = "required" ]; then echo "::error::built-in asset $name missing ($sz bytes)"; exit 1; fi
+              echo "::notice::optional asset $name not available yet"
+            fi
+          }
+          fetch wine.wcp.tar.gz   "$base/wine-proton-exp-11.0-generic.wcp.tar.gz" 50000000 required
+          fetch fex.tar.gz        "$base/fex-generic-aarch64.wcp.tar.gz" 1000000 required
+          fetch dxvk.tar.gz       "$base/dxvk.tar.gz" 5000000 required
+          fetch vkd3d.tar.gz      "$base/vkd3d.tar.gz" 1000000 required
+          fetch turnip.tar.gz     "$base/turnip.tar.gz" 1000000 optional
+          fetch xserver.tar.gz    "$base/xserver.tar.gz" 200000 optional
+          ls -la app/src/main/assets
       - name: Set up Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
         with:

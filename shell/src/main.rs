@@ -801,13 +801,32 @@ impl Interp {
             }
             return (1, format!("找不到标签 {}\r\n", label));
         }
-        let p = Path::new(first);
-        if p.exists() {
+        // 支持三种写法：相对路径、Windows 路径（C:\x.bat）、Android 绝对路径（/storage/emulated/0/x.bat）
+        let mut resolved: Option<std::path::PathBuf> = None;
+        let p0 = Path::new(first);
+        if p0.exists() {
+            resolved = Some(p0.to_path_buf());
+        } else {
+            let wp = win_path(first);
+            let pw = Path::new(&wp);
+            if pw.exists() {
+                resolved = Some(pw.to_path_buf());
+            } else if !first.contains('.') {
+                for ext in [".bat", ".cmd"] {
+                    let cand = format!("{}{}", wp, ext);
+                    if Path::new(&cand).exists() {
+                        resolved = Some(PathBuf::from(cand));
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some(p) = resolved {
             let saved_args = std::mem::replace(&mut self.args, args.to_vec());
             let saved_lines = std::mem::replace(&mut self.lines, Vec::new());
             let saved_labels = std::mem::replace(&mut self.labels, HashMap::new());
             let saved_batch = self.in_batch;
-            let (code, out) = self.run_batch_file(p);
+            let (code, out) = self.run_batch_file(&p);
             self.args = saved_args;
             self.lines = saved_lines;
             self.labels = saved_labels;

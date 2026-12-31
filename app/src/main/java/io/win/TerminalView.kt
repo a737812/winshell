@@ -10,6 +10,7 @@ import android.os.Handler
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.inputmethod.CompletionInfo
 import android.view.inputmethod.CorrectionInfo
@@ -45,6 +46,51 @@ class TerminalView(context: Context) : View(context) {
 
     /** OSC 0/2 设置窗口标题时回调 */
     var onTitle: ((String) -> Unit)? = null
+
+    /** 捏合缩放改变字号时回调（参数为 sp） */
+    var onFontChanged: ((Float) -> Unit)? = null
+
+    /** 当前终端字号（sp） */
+    var fontSp: Float = 14f
+        private set
+
+    private var gestureBaseSp = 14f
+    private var scaleAcc = 1f
+    private val scaleDetector = ScaleGestureDetector(context,
+        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                gestureBaseSp = fontSp
+                scaleAcc = 1f
+                return true
+            }
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                scaleAcc *= detector.scaleFactor
+                // 连续缩放但限频：每次变化 ≥0.02 才刷新
+                val want = (gestureBaseSp * scaleAcc)
+                if (kotlin.math.abs(want - fontSp) >= 0.05f) setFontSp(want, true)
+                return true
+            }
+        })
+
+    /** 设置字号（sp），自动重算字符宽/行高/行列数并重绘 */
+    fun setFontSp(sp: Float, fromUser: Boolean = false) {
+        val clamped = maxOf(8f, minOf(32f, sp))
+        if (clamped == fontSp && fromUser) return
+        fontSp = clamped
+        textPaint.textSize = clamped * resources.displayMetrics.scaledDensity
+        var w = textPaint.measureText("M")
+        if (w <= 0f) w = clamped * 0.6f
+        charW = w
+        val fm = textPaint.fontMetrics
+        lineH = fm.descent - fm.ascent + fm.leading
+        if (lineH <= 0f) lineH = textPaint.textSize
+        if (width > 0 && height > 0) {
+            cols = maxOf(1, (width / charW).toInt())
+            rows = maxOf(1, (height / lineH).toInt())
+        }
+        if (fromUser) onFontChanged?.invoke(fontSp)
+        invalidate()
+    }
 
     private class Span(val sb: StringBuilder, var color: Int)
 
@@ -409,6 +455,17 @@ class TerminalView(context: Context) : View(context) {
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        scaleDetector.onTouchEvent(event)
+        if (event.pointerCount > 1 || scaleDetector.isInProgress) {
+            // 双指捏合缩放：不触发滚动/键盘
+            dragging = true
+            downY = event.y
+            lastY = event.y
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_POINTER_UP) {
+                dragging = false
+            }
+            return true
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downY = event.y

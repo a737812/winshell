@@ -1,7 +1,13 @@
 package io.win
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
 import android.graphics.Color
 import android.os.Bundle
 import android.util.TypedValue
@@ -19,6 +25,11 @@ class MainActivity : Activity() {
     private lateinit var prefix: Prefix
     private lateinit var ctrlKey: TextView
     private var ctrlDown = false
+    private var fontSp = 14f
+
+    companion object {
+        private const val REQ_STORAGE = 3301
+    }
 
     private val lineBuf = StringBuilder()
     private val history = ArrayList<String>()
@@ -50,6 +61,13 @@ class MainActivity : Activity() {
         setContentView(root)
 
         installSink()
+        val prefs = getSharedPreferences("winshell", MODE_PRIVATE)
+        fontSp = prefs.getFloat("font_sp", 14f)
+        term.setFontSp(fontSp)
+        term.onFontChanged = { v ->
+            fontSp = v
+            prefs.edit().putFloat("font_sp", v).apply()
+        }
         term.onTitle = { t -> runOnUiThread { if (t.isNotEmpty()) title = t } }
         term.feed(prefix.banner())
 
@@ -83,8 +101,110 @@ class MainActivity : Activity() {
                 }
             }, "wine-install").start()
         }
+        ensureStoragePermission()
+        if (!storageReady()) {
+            term.feed("\u001b[33m[提示] 尚未授予「所有文件访问权限」，访问 /storage/emulated/0 会失败。输入 perm 授权。\u001b[0m\r\n")
+        }
+        ShizukuBridge.request(this) { ok ->
+            runOnUiThread {
+                if (ok) term.feed("  shizuku: 已授权（api " + ShizukuBridge.version() + "）\r\n")
+            }
+        }
         term.requestFocus()
         handleLaunchIntent()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_STORAGE) {
+            val ok = grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+            term.feed((if (ok) "存储权限已授予\r\n" else "存储权限被拒绝，/storage/emulated/0 将不可访问；输入 perm 重新授权\r\n"))
+        }
+    }
+
+    // ---------------- 存储权限 ----------------
+
+    private fun storageReady(): Boolean =
+        if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
+        else checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+
+    private fun ensureStoragePermission() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            if (!Environment.isExternalStorageManager()) {
+                try {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                } catch (_: Exception) {
+                    try {
+                        startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        } else {
+            val need = ArrayList<String>()
+            if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)
+                need.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+            if (Build.VERSION.SDK_INT < 29 &&
+                checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+            ) need.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            if (need.isNotEmpty()) requestPermissions(need.toTypedArray(), REQ_STORAGE)
+        }
+    }
+
+    private fun storageStatusText(): String = buildString {
+        append("内部存储权限: ")
+        append(if (storageReady()) "已授权" else "未授权（输入 perm 授权）")
+        append("  外部存储: /storage/emulated/0")
+    }
+
+    private fun handleZoomCmd(arg: String) {
+        val a = arg.trim().lowercase()
+        when {
+            a == "" || a == "in" || a == "+" -> setZoom(fontSp + 1.5f)
+            a == "out" || a == "-" -> setZoom(fontSp - 1.5f)
+            a == "reset" -> setZoom(14f)
+            else -> {
+                val v = a.toFloatOrNull()
+                if (v != null) setZoom(v) else term.feed("用法: zoom [in|out|reset|<字号sp>]\r\n")
+            }
+        }
+    }
+
+    private fun setZoom(v: Float) {
+        val c = maxOf(8f, minOf(32f, v))
+        fontSp = c
+        term.setFontSp(c, true)
+        getSharedPreferences("winshell", MODE_PRIVATE).edit().putFloat("font_sp", c).apply()
+        term.feed("终端字号: ${"%.1f".format(c)} sp\r\n")
+    }
+
+    private fun handleShizukuCmd(arg: String) {
+        val a = arg.trim()
+        when {
+            a.isEmpty() || a.equals("status", true) -> {
+                val avail = ShizukuBridge.available()
+                val ok = ShizukuBridge.hasPermission()
+                term.feed("Shizuku: ${if (avail) "服务运行中" else "未运行（请先安装并启动 Shizuku）"}  " +
+                    "版本=${ShizukuBridge.version()}  授权=${if (ok) "已授权" else "未授权"}\r\n")
+                if (!ok) term.feed("输入 shizuku request 申请授权，或 shizuku <命令> 直接执行（如 shizuku id）\r\n")
+            }
+            a.equals("request", true) || a.equals("grant", true) -> {
+                ShizukuBridge.request(this) { ok ->
+                    runOnUiThread { term.feed(if (ok) "Shizuku 授权成功\r\n" else "Shizuku 授权失败/被拒绝 ${ShizukuBridge.lastMessage}\r\n") }
+                }
+            }
+            else -> {
+                Thread({
+                    val r = ShizukuBridge.exec(listOf("/system/bin/sh", "-c", a))
+                    runOnUiThread { term.feed(r ?: "Shizuku 未授权或未运行，先执行 shizuku request\r\n") }
+                }, "shizuku-exec").start()
+            }
+        }
     }
 
     override fun onNewIntent(intent: android.content.Intent?) {
@@ -276,6 +396,24 @@ class MainActivity : Activity() {
         if (lowCmd == "wizard" || lowCmd == "setup") {
             term.feed("\r\n")
             startActivity(Intent(this, SetupActivity::class.java))
+            return
+        }
+        if (lowCmd == "perm" || lowCmd == "permissions" || lowCmd == "permission" || lowCmd == "storage") {
+            term.feed("\r\n" + storageStatusText() + "\r\n")
+            if (!storageReady()) {
+                ensureStoragePermission()
+                term.feed("已打开授权页面；若为 Android 11+ 请在本应用的「所有文件访问权限」中开启后返回。\r\n")
+            }
+            return
+        }
+        if (lowCmd == "zoom" || lowCmd.startsWith("zoom ")) {
+            term.feed("\r\n")
+            handleZoomCmd(cmd.trim().removePrefix("zoom").let { if (cmd.trim().length > 4) it else "" })
+            return
+        }
+        if (lowCmd == "shizuku" || lowCmd.startsWith("shizuku ")) {
+            term.feed("\r\n")
+            handleShizukuCmd(cmd.trim().let { if (it.length > 7) it.substring(7) else "" })
             return
         }
         if (lowCmd == "component" || lowCmd.startsWith("component ") || lowCmd.startsWith("install ")) {
