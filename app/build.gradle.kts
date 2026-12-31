@@ -11,8 +11,17 @@ android {
         applicationId = "io.win"
         minSdk = 24
         targetSdk = 34
-        versionCode = 7
-        versionName = "0.4.2"
+        versionCode = 8
+        versionName = "0.4.3"
+    }
+
+    signingConfigs {
+        create("winshell") {
+            storeFile = file("../keystore/release.jks")
+            storePassword = "winshell2026"
+            keyAlias = "winshell"
+            keyPassword = "winshell2026"
+        }
     }
 
     packaging {
@@ -24,6 +33,10 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("winshell")
+        }
+        debug {
+            signingConfig = signingConfigs.getByName("winshell")
         }
     }
 
