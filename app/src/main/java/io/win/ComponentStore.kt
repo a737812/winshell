@@ -167,12 +167,32 @@ class ComponentStore(private val prefix: Prefix) {
                     }
                 }
             }
-            // 通用：顶层平铺的 DLL 移入 C:\Windows\System32，.so 移入 usr/lib
+            // 通用：Vessel .wcp 的 system32/ syswow64/ 子目录与顶层平铺文件都归位
             if (c.key != "fex") {
                 val sys32 = File(prefix.driveC, "Windows/System32")
                 sys32.mkdirs()
+                val wow64 = File(prefix.driveC, "Windows/SysWOW64")
+                wow64.mkdirs()
                 val lib = File(prefix.usrDir, "lib")
                 lib.mkdirs()
+                val sub32 = File(prefix.usrDir, "system32")
+                if (sub32.isDirectory) {
+                    sub32.listFiles()?.forEach { f ->
+                        if (f.isFile && f.name.lowercase().endsWith(".dll")) {
+                            f.copyTo(File(sys32, f.name), overwrite = true)
+                        }
+                    }
+                    sub32.deleteRecursively()
+                }
+                val sub64 = File(prefix.usrDir, "syswow64")
+                if (sub64.isDirectory) {
+                    sub64.listFiles()?.forEach { f ->
+                        if (f.isFile && f.name.lowercase().endsWith(".dll")) {
+                            f.copyTo(File(wow64, f.name), overwrite = true)
+                        }
+                    }
+                    sub64.deleteRecursively()
+                }
                 prefix.usrDir.listFiles()?.forEach { f ->
                     if (f.isFile) {
                         val n = f.name.lowercase()
