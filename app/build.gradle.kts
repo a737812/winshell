@@ -30,6 +30,10 @@ android {
         }
     }
 
+    androidResources {
+        noCompress += listOf("gz", "tgz", "wcp")
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
