@@ -179,7 +179,7 @@ impl Db {
     fn dump_store(&self) -> String {
         let mut o = String::new();
         for k in self.keys.values() {
-            o.push_str(&format!("K\t{}\n", esc(k.path)));
+            o.push_str(&format!("K\t{}\n", esc(&k.path)));
             for v in &k.vals {
                 o.push_str(&format!(
                     "V\t{}\t{}\t{}\t{}\n",
