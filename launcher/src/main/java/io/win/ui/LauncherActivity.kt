@@ -84,6 +84,9 @@ class LauncherActivity : Activity() {
         addButton(root, "组件管理", "component list / component install <wine|fex|dxvk|vkd3d|turnip|xserver>", "#102A2F") {
             launch("component list")
         }
+        addButton(root, "安装全部组件", "component install all（wine/fex/dxvk/vkd3d/turnip/xserver 依次安装）", "#102A2F") {
+            launch("component install all")
+        }
         addButton(root, "PE 映像信息", "peinfo <文件.exe|.dll|.sys>", "#102A2F") {
             launch("peinfo C:\\Windows\\System32\\notepad.exe")
         }

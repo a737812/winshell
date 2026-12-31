@@ -482,15 +482,14 @@ impl Interp {
             if name.is_empty() {
                 return (1, "缺少变量名。\r\n".to_string());
             }
-            let mut line = String::new();
-            let _ = io::stdin().read_line(&mut line);
-            let v = line.trim_end_matches(|ch| ch == '\r' || ch == '\n').to_string();
+            let got = prompt_line(&prompt);
+            let v = got.unwrap_or_default();
             if v.is_empty() {
                 env::remove_var(&name);
             } else {
                 env::set_var(&name, v);
             }
-            return (0, if prompt.is_empty() { String::new() } else { prompt });
+            return (0, String::new());
         }
         if args.is_empty() {
             let mut vars: Vec<(String, String)> = env::vars().collect();

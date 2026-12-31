@@ -125,18 +125,22 @@ class MainActivity : Activity() {
         for (c in ComponentStore.CATALOG) {
             if (c.key.equals(target, true) || c.type.equals(target, true)) comp = c
         }
-        if (comp == null) {
-            term.feed("未知组件: $target（可用: wine fex dxvk vkd3d turnip xserver）\r\n")
+        if (comp == null && !target.equals("all", true)) {
+            term.feed("未知组件: $target（可用: wine fex dxvk vkd3d turnip xserver all）\r\n")
             return
         }
-        val c = comp
-        term.feed("开始安装组件: ${c.name}\r\n")
+        val c: ComponentStore.Comp = comp ?: ComponentStore.CATALOG[0]
+        val list: List<ComponentStore.Comp> = if (target.equals("all", true)) ComponentStore.CATALOG else listOf(c)
         Thread({
-            try {
-                store.install(c) { m -> runOnUiThread { term.feed(m) } }
-            } catch (t: Throwable) {
-                runOnUiThread { term.feed("[组件安装失败] ${t.javaClass.simpleName}: ${t.message}\r\n") }
+            for (x in list) {
+                runOnUiThread { term.feed("开始安装组件: ${x.name}\r\n") }
+                try {
+                    store.install(x) { m -> runOnUiThread { term.feed(m) } }
+                } catch (t: Throwable) {
+                    runOnUiThread { term.feed("[组件安装失败] ${x.key}: ${t.javaClass.simpleName}: ${t.message}\r\n") }
+                }
             }
+            runOnUiThread { term.feed("全部组件处理结束。\r\n") }
         }, "component-install").start()
     }
 
