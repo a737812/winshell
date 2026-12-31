@@ -306,9 +306,11 @@ impl Interp {
             let key = first.to_ascii_lowercase();
             if self.macro_depth < 4 {
                 if let Some(m) = self.macros.get(&key).cloned() {
-                    let mut parts: Vec<String> = vec![m];
-                    parts.extend(tokens[1..].iter().cloned());
-                    let line = join_tokens(&parts);
+                    let line = if tokens.len() > 1 {
+                        format!("{} {}", m, join_tokens(&tokens[1..]))
+                    } else {
+                        m
+                    };
                     self.macro_depth += 1;
                     let r = self.exec_segment(&line, stdin_data);
                     self.macro_depth -= 1;
