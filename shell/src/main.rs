@@ -1378,6 +1378,7 @@ fn split_commands(line: &str) -> Vec<(String, Sep)> {
     let mut out: Vec<(String, Sep)> = Vec::new();
     let mut cur = String::new();
     let mut in_quote = false;
+    let mut pdepth = 0i32;
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
@@ -1399,6 +1400,25 @@ fn split_commands(line: &str) -> Vec<(String, Sep)> {
             cur.push(c);
             cur.push(chars[i + 1]);
             i += 2;
+            continue;
+        }
+        if c == '(' {
+            pdepth += 1;
+            cur.push(c);
+            i += 1;
+            continue;
+        }
+        if c == ')' {
+            if pdepth > 0 {
+                pdepth -= 1;
+            }
+            cur.push(c);
+            i += 1;
+            continue;
+        }
+        if pdepth > 0 {
+            cur.push(c);
+            i += 1;
             continue;
         }
         if c == '&' && cur.ends_with('>') {
