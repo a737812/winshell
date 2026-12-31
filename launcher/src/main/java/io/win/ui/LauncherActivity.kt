@@ -58,6 +58,9 @@ class LauncherActivity : Activity() {
         root.addView(statusView, matchWidth())
 
         root.addView(section("快速启动"))
+        addButton(root, "首次引导向导", "重新运行安装向导（▲▼ + 回车 选择）", "#17414B") {
+            launchWizard()
+        }
         addButton(root, "打开 WinShell 终端", "进入 winsh（C: 盘根目录）", "#12303A") {
             launch(null)
         }
@@ -180,6 +183,22 @@ class LauncherActivity : Activity() {
     }
 
     // ---------------- 交互 ----------------
+
+    private fun launchWizard() {
+        if (hostVersion() == null) {
+            Toast.makeText(this, "未安装 io.win，请先安装 WinShell 主程序", Toast.LENGTH_LONG).show()
+            return
+        }
+        val i = Intent()
+        i.component = ComponentName("io.win", "io.win.MainActivity")
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        i.putExtra("io.win.WIZARD", true)
+        try {
+            startActivity(i)
+        } catch (e: Exception) {
+            Toast.makeText(this, "无法启动向导: ${e.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+        }
+    }
 
     private fun launch(cmd: String?) {
         if (hostVersion() == null) {

@@ -143,6 +143,7 @@ impl Interp {
             "taskkill" => Some(self.x_taskkill(args)),
             "setx" => Some(self.x_setx(args)),
             "help" => Some(self.x_help()),
+            "logo" => Some(x_logo()),
             "net" => Some((
                 0,
                 "此环境中 net 命令不可用（网络由 Android 提供）。\r\n".to_string(),
@@ -907,4 +908,37 @@ mod tests {
         let (c, _) = it.run_line("set /p WINSH_SP=请输入: ");
         assert_eq!(c, 0);
     }
+}
+
+/// 彩色 LOGO（ANSI 24 位真彩渐变），由 `logo` 命令主动输出
+fn x_logo() -> (i32, String) {
+    let mut s = String::from("\r\n");
+    let lines = [
+        "  __      __  _   _____  _           _  _",
+        "  \\ \\    / / (_) |  __ \\| |         | || |",
+        "   \\ \\  / /   _  | |__) | |__   ___ | || |___",
+        "    \\ \\/ /   | | |  _  /| '_ \\ / _ \\| || / __|",
+        "     \\  /    | | | | \\ \\| | | |  __/| || \\__ \\",
+        "      \\/     |_| |_|  \\_\\_| |_|\\___||_||_|___/",
+    ];
+    let colors = [
+        (77u8, 214u8, 255u8),
+        (80, 200, 255),
+        (90, 180, 255),
+        (110, 160, 255),
+        (140, 140, 255),
+        (180, 120, 250),
+    ];
+    for (i, l) in lines.iter().enumerate() {
+        let c = colors[i % colors.len()];
+        s.push_str(&format!(
+            "\u{1b}[38;2;{};{};{}m{}\u{1b}[0m\r\n",
+            c.0, c.1, c.2, l
+        ));
+    }
+    s.push_str(&format!(
+        "\u{1b}[38;2;127;246;233m        WinShell v{}  ·  Windows on Android  ·  io.win\u{1b}[0m\r\n\r\n",
+        VERSION
+    ));
+    (0, s)
 }

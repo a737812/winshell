@@ -939,7 +939,7 @@ fn r_driverquery() -> (i32, String) {
         s.push_str(&format!("{}\t\t{}\t\t\t{}\t是\r\n", m, n, t));
     }
     for l in load_lines("drivers.list") {
-        let f = svc_fields(l);
+        let f = svc_fields(&l);
         if f.len() >= 2 {
             s.push_str(&format!("{}\t\t{}\t\t\t内核驱动\t{}\r\n", f[0], f[0], if f[1] == "RUNNING" { "是" } else { "否" }));
         }

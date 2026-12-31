@@ -1,6 +1,7 @@
 package io.win
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.util.TypedValue
@@ -29,6 +30,15 @@ class MainActivity : Activity() {
 
         prefix = Prefix(applicationContext.filesDir)
         prefix.ensure()
+
+        // 首次启动进入引导（SetupActivity 完成后带 setup_done 回到这里）
+        if (savedInstanceState == null &&
+            !getSharedPreferences("winshell", MODE_PRIVATE).getBoolean("setup_done", false)
+        ) {
+            startActivity(Intent(this, SetupActivity::class.java))
+            finish()
+            return
+        }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -131,6 +141,11 @@ class MainActivity : Activity() {
     /** 由外部启动器（io.win.ui）通过 Intent extra "io.win.CMD" 传入要执行的命令 */
     private fun handleLaunchIntent() {
         val it = intent ?: return
+        if (it.getBooleanExtra("io.win.WIZARD", false)) {
+            it.removeExtra("io.win.WIZARD")
+            startActivity(Intent(this, SetupActivity::class.java))
+            return
+        }
         val cmd = it.getStringExtra("io.win.CMD")
         it.removeExtra("io.win.CMD")
         if (cmd.isNullOrBlank()) return
@@ -206,6 +221,12 @@ class MainActivity : Activity() {
             }
         }
         histIdx = -1
+        val lowCmd = cmd.trim().lowercase()
+        if (lowCmd == "wizard" || lowCmd == "setup") {
+            term.feed("\r\n")
+            startActivity(Intent(this, SetupActivity::class.java))
+            return
+        }
         term.feed("\r\n")
         session.write(cmd + "\n")
     }
