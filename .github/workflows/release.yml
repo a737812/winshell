@@ -52,6 +52,13 @@ jobs:
 
       - name: Build debug APK
         run: gradle assembleDebug
+      - name: Verify APK permissions (INTERNET)
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          AAPT="$(ls "$SDK"/build-tools/*/aapt2 2>/dev/null | tail -1)"
+          echo "aapt2=$AAPT"
+          "$AAPT" dump permissions app/build/outputs/apk/debug/*.apk | tee /tmp/perms.txt
+          grep -q "android.permission.INTERNET" /tmp/perms.txt
 
       - name: Install mingw linkers
         run: |

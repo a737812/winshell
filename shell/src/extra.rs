@@ -134,10 +134,8 @@ impl Interp {
             "choice" => Some(self.x_choice(args, stdin_data)),
             "start" => Some(self.x_start(args)),
             "cmd" => Some(self.x_cmd(args)),
-            "doskey" | "break" | "assoc" | "ftype" | "compact" | "cacls" | "icacls" => {
-                Some((0, String::new()))
-            }
-            "reg" => Some(self.x_reg(args)),
+            "break" | "compact" | "cacls" => Some((0, String::new())),
+            "reg" => Some(crate::reg::reg_command(args)),
             "tasklist" => Some(self.x_tasklist(args)),
             "taskkill" => Some(self.x_taskkill(args)),
             "setx" => Some(self.x_setx(args)),
@@ -146,7 +144,7 @@ impl Interp {
                 0,
                 "此环境中 net 命令不可用（网络由 Android 提供）。\r\n".to_string(),
             )),
-            _ => None,
+            _ => crate::syscmds::try_syscmd(cmd, args, stdin_data),
         }
     }
 
@@ -647,92 +645,6 @@ impl Interp {
         (0, String::new())
     }
 
-    fn x_reg(&mut self, args: &[String]) -> (i32, String) {
-        if args.len() < 2 {
-            return (1, "REG: 参数不正确。\r\n".to_string());
-        }
-        let store = reg_store();
-        let op = args[0].to_ascii_lowercase();
-        let key = args[1].clone();
-        let mut vname = String::new();
-        let mut vdata = String::new();
-        let mut i = 2;
-        while i < args.len() {
-            let a = &args[i];
-            if a.eq_ignore_ascii_case("/v") && i + 1 < args.len() {
-                vname = args[i + 1].clone();
-                i += 2;
-                continue;
-            }
-            if a.eq_ignore_ascii_case("/d") && i + 1 < args.len() {
-                vdata = args[i + 1].clone();
-                i += 2;
-                continue;
-            }
-            i += 1;
-        }
-        let mut lines: Vec<String> = fs::read_to_string(&store)
-            .map(|s| s.lines().map(|x| x.to_string()).collect())
-            .unwrap_or_default();
-        let kl = key.to_lowercase();
-        match op.as_str() {
-            "query" => {
-                let mut out = String::new();
-                for l in &lines {
-                    let parts: Vec<&str> = l.splitn(3, '|').collect();
-                    if parts.len() == 3
-                        && parts[0].to_lowercase() == kl
-                        && (vname.is_empty() || parts[1].eq_ignore_ascii_case(&vname))
-                    {
-                        out.push_str(&format!("    {}    REG_SZ    {}\r\n", parts[1], parts[2]));
-                    }
-                }
-                if out.is_empty() {
-                    (1, "错误: 系统找不到指定的注册表项或值。\r\n".to_string())
-                } else {
-                    (0, format!("\r\n{}\r\n", out))
-                }
-            }
-            "add" => {
-                if vname.is_empty() {
-                    return (0, String::new());
-                }
-                lines.retain(|l| {
-                    let parts: Vec<&str> = l.splitn(3, '|').collect();
-                    !(parts.len() == 3
-                        && parts[0].to_lowercase() == kl
-                        && parts[1].eq_ignore_ascii_case(&vname))
-                });
-                lines.push(format!("{}|{}|{}", key, vname, vdata));
-                if let Some(p) = store.parent() {
-                    fs::create_dir_all(p).ok();
-                }
-                fs::write(&store, lines.join("\n")).ok();
-                (0, "操作成功完成。\r\n".to_string())
-            }
-            "delete" => {
-                let before = lines.len();
-                lines.retain(|l| {
-                    let parts: Vec<&str> = l.splitn(3, '|').collect();
-                    if parts.len() != 3 || parts[0].to_lowercase() != kl {
-                        return true;
-                    }
-                    if vname.is_empty() {
-                        return false;
-                    }
-                    !parts[1].eq_ignore_ascii_case(&vname)
-                });
-                fs::write(&store, lines.join("\n")).ok();
-                if lines.len() == before && !vname.is_empty() {
-                    (1, "错误: 系统找不到指定的注册表项或值。\r\n".to_string())
-                } else {
-                    (0, "操作成功完成。\r\n".to_string())
-                }
-            }
-            _ => (1, "REG 命令格式不正确。\r\n".to_string()),
-        }
-    }
-
     fn x_tasklist(&mut self, _args: &[String]) -> (i32, String) {
         let mut out = String::new();
         out.push_str("映像名称                       PID\r\n");
@@ -803,23 +715,27 @@ impl Interp {
     }
 
     fn x_help(&mut self) -> (i32, String) {
+        let internal = "ASSOC ATTRIB BREAK CALL CD/CHDIR CHCP CLS CMD COLOR COMP COPY DATE DEL/ERASE DIR\r\n\
+             DOSKEY ECHO ENDLOCAL EXIT FC FIND FINDSTR FOR FTYPE GOTO HELP IF LABEL MD/MKDIR\r\n\
+             MKLINK MORE MOVE PATH PAUSE POPD PROMPT PUSHD RD/RMDIR REG REM REN/RENAME\r\n\
+             ROBOCOPY SET SETLOCAL SETX SHIFT SORT START TASKKILL TASKLIST TIME TITLE TREE TYPE\r\n\
+             VER VERIFY VOL WHERE WHOAMI XCOPY";
+        let system = "ARP ASSOC ATTRIB BCDEDIT BITSADMIN CACLS CERTUTIL CHCP CHKDSK CIPHER CLIP\r\n\
+             CMD COMP COMPACT CONVERT DEFRAG DISKCOMP DISKCOPY DISKPART DOSKEY DRIVERQUERY EXPAND\r\n\
+             FC FIND FINDSTR FLTMC FORFILES FSUTIL FTP GETMAC GPRESULT GPUPDATE HOSTNAME ICACLS\r\n\
+             IPCONFIG KLIST LOGOFF MODE MORE MOUNTVOL MSG NBTSTAT NET NETSH NETSTAT NLTest NSLOOKUP\r\n\
+             OPENFILES PATH PING POWERCFG PRINT QPROCESS QUERY QUSER QWINSTA RECOVER REG REGEDIT\r\n\
+             REGSVR32 RELOG REPLACE ROUTE RUNAS SCHTASKS SC SFC SHUTDOWN SORT SUBST SYSTEMINFO\r\n\
+             TASKKILL TASKLIST TASKMGR TIMEOUT TRACERT TREE TZUTIL VERIFY VOL WbemTest WHERE WHOAMI\r\n\
+             WINVER WMIC XCOPY";
         (
             0,
-            "WinShell winsh 内建命令：\r\n\
-             ASSOC  ATTRIB  BREAK  CD/CHDIR  CHCP  CLS  CMD  COLOR  COMP  COPY\r\n\
-             DATE  DEL/ERASE  DIR  DOSKEY  ECHO  ENDLOCAL  EXIT  FC  FIND  FINDSTR\r\n\
-             FOR  GOTO  HELP  IF  LABEL  MD/MKDIR  MKLINK  MORE  MOVE  PATH  PAUSE\r\n\
-             POPD  PROMPT  PUSHD  RD/RMDIR  REG  REM  REN  ROBOCOPY  SET  SETLOCAL\r\n\
-             SETX  SHIFT  SORT  START  TASKKILL  TASKLIST  TIME  TITLE  TREE  TYPE\r\n\
-             VER  VOL  WHERE  WHOAMI  XCOPY\r\n"
-                .to_string(),
+            format!(
+                "WinShell winsh —— 兼容 Windows cmd 的命令解释器\r\n\r\n内建命令：\r\n{}\r\n\r\n系统命令（System32 兼容）：\r\n{}\r\n\r\n输入 HELP <命令> 或在命令后加 /? 查看用法。\r\n",
+                internal, system
+            ),
         )
     }
-}
-
-fn reg_store() -> PathBuf {
-    let base = env::var("PREFIX").unwrap_or_else(|_| ".".to_string());
-    PathBuf::from(base).join("etc").join("reg.txt")
 }
 
 fn tree_walk(dir: &Path, prefix: &str, out: &mut String, dirs_only: bool, depth: u32) {

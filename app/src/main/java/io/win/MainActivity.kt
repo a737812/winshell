@@ -56,7 +56,17 @@ class MainActivity : Activity() {
                 try {
                     store.install(ComponentStore.WINE) { m -> runOnUiThread { term.feed(m) } }
                 } catch (t: Throwable) {
-                    runOnUiThread { term.feed("[wine install failed: ${t.message}]\r\n") }
+                    val why = buildString {
+                        append(t.javaClass.simpleName)
+                        if (t.message != null) append(": ").append(t.message)
+                        var c = t.cause
+                        while (c != null) {
+                            append(" <- ").append(c.javaClass.simpleName)
+                            if (c.message != null) append(": ").append(c.message)
+                            c = c.cause
+                        }
+                    }
+                    runOnUiThread { term.feed("[wine install failed: $why]\r\n") }
                 }
             }, "wine-install").start()
         }

@@ -19,6 +19,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 mod extra;
+mod reg;
+mod syscmds;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
