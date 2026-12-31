@@ -852,7 +852,7 @@ fn tree_walk(dir: &Path, prefix: &str, out: &mut String, dirs_only: bool, depth:
 }
 
 impl Interp {
-    fn x_dir(&mut self, args: &[String]) -> (i32, String) {
+    pub(crate) fn x_dir(&mut self, args: &[String]) -> (i32, String) {
         let mut bare = false;
         let mut recursive = false;
         let mut target: Option<String> = None;
