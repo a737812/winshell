@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 mod extra;
+mod pe;
 mod reg;
 mod syscmds;
 mod sysreal;

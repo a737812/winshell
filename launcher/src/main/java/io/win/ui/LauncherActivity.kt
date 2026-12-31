@@ -80,6 +80,14 @@ class LauncherActivity : Activity() {
             launch("wine C:\\Windows\\System32\\notepad.exe")
         }
 
+        root.addView(section("组件"))
+        addButton(root, "组件管理", "component list / component install <wine|fex|dxvk|vkd3d|turnip|xserver>", "#102A2F") {
+            launch("component list")
+        }
+        addButton(root, "PE 映像信息", "peinfo <文件.exe|.dll|.sys>", "#102A2F") {
+            launch("peinfo C:\\Windows\\System32\\notepad.exe")
+        }
+
         root.addView(section("子系统"))
         addButton(root, "内核宿主 winkrnl", "winkrnl status / list / load <驱动.sys>", "#102A2F") {
             launch("winkrnl status")

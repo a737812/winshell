@@ -887,15 +887,46 @@ fn r_winkrnl(args: &[String]) -> (i32, String) {
                 .file_stem()
                 .map(|s| s.to_string_lossy().to_string())
                 .unwrap_or_else(|| "driver".to_string());
+            let data = match fs::read(&p) {
+                Ok(d) => d,
+                Err(e) => return (1, format!("错误: 无法读取驱动文件 {}: {}\r\n", f, e)),
+            };
+            let info = match crate::pe::parse(&data) {
+                Ok(i) => i,
+                Err(e) => {
+                    return (
+                        1,
+                        format!("错误: {} 不是有效的 PE 驱动映像（{}）\r\n", f, e),
+                    )
+                }
+            };
+            if info.subsystem != 1 {
+                return (
+                    1,
+                    format!(
+                        "错误: {} 的子系统是「{}」，不是 Native 驱动（需要 subsystem=1）。\r\n",
+                        f,
+                        crate::pe::subsystem_name(info.subsystem)
+                    ),
+                );
+            }
             lines.retain(|l| !svc_fields(l).first().map(|n| n.eq_ignore_ascii_case(&name)).unwrap_or(false));
-            lines.push(format!("{}|RUNNING|{}", name, p.display()));
+            lines.push(format!(
+                "{}|RUNNING|{}|entry=0x{:x}|exports={}|sections={}",
+                name,
+                p.display(),
+                info.entry_rva,
+                info.exports.len(),
+                info.sections.len()
+            ));
             save_lines("drivers.list", &lines);
             (
                 0,
                 format!(
-                    "服务 {} 的驱动程序已成功加载（用户态宿主，PE 映像 {} 字节）。\r\n",
+                    "服务 {} 的驱动程序已成功加载（用户态宿主 winkrnl，PE 映像 {} 字节）。\r\n{}\r\n",
                     name,
-                    fs::metadata(&p).map(|m| m.len()).unwrap_or(0)
+                    data.len(),
+                    crate::pe::describe(&info)
                 ),
             )
         }
@@ -911,6 +942,12 @@ fn r_winkrnl(args: &[String]) -> (i32, String) {
             }
             save_lines("drivers.list", &lines);
             (0, format!("驱动 {} 已卸载。\r\n", n))
+        }
+        "info" => {
+            let a: Vec<String> = args[1..].to_vec();
+            let mut full = vec!["winkrnl-info".to_string()];
+            full.extend(a);
+            crate::pe::pe_command(&full[1..])
         }
         "bridge" => (
             0,
@@ -1028,6 +1065,9 @@ pub(crate) fn run_file(name: &str, args: &[String]) -> Option<(i32, String)> {
         a.extend(args.iter().cloned());
         return Some(r_wine(&a));
     }
+    if low.ends_with(".sys") {
+        return Some(r_winkrnl(&["load".to_string(), name.to_string()]));
+    }
     if low.ends_with(".msi") {
         let mapped = win_path(name);
         let mut a: Vec<String> = vec!["msiexec".to_string(), "/i".to_string(), mapped];
@@ -1118,6 +1158,7 @@ pub(crate) fn try_real(cmd: &str, args: &[String], _stdin: Option<&str>) -> Opti
         "chkdsk" => Some(r_chkdsk(args)),
         "driverquery" => Some(r_driverquery()),
         "winkrnl" => Some(r_winkrnl(args)),
+        "peinfo" | "pelist" | "dumpbin" => Some(crate::pe::pe_command(args)),
         "wine" | "wine64" => Some(r_wine(args)),
         "wineboot" | "winecfg" | "wineserver" | "winedbg" | "wineconsole" | "regedit" | "notepad"
         | "explorer" | "msiexec" | "winemine" | "wordpad" | "control" | "taskmgr" => {

@@ -25,7 +25,9 @@ class ComponentStore(private val prefix: Prefix) {
         val fileName: String,
         val url: String,
         val approxMb: Int,
-        val asset: String
+        val asset: String,
+        val key: String,
+        val bin: String
     )
 
     companion object {
@@ -36,8 +38,61 @@ class ComponentStore(private val prefix: Prefix) {
             "wine-proton-exp-11.0-generic.wcp.tar.gz",
             BASE + "wine-proton-exp-11.0-generic.wcp.tar.gz",
             80,
-            "wine.wcp.tar.gz"
+            "wine.wcp.tar.gz",
+            "wine",
+            "wine"
         )
+        val FEX = Comp(
+            "FEX",
+            "FEX-Emu aarch64（x64 模块转译）",
+            "fex-generic-aarch64.tar.gz",
+            BASE + "fex-generic-aarch64.tar.gz",
+            30,
+            "fex.tar.gz",
+            "fex",
+            "FEXInterpreter"
+        )
+        val DXVK = Comp(
+            "DXVK",
+            "DXVK（D3D9/10/11 → Vulkan）",
+            "dxvk.tar.gz",
+            BASE + "dxvk.tar.gz",
+            20,
+            "dxvk.tar.gz",
+            "dxvk",
+            "d3d11.dll"
+        )
+        val VKD3D = Comp(
+            "VKD3D",
+            "VKD3D-Proton（D3D12 → Vulkan）",
+            "vkd3d.tar.gz",
+            BASE + "vkd3d.tar.gz",
+            15,
+            "vkd3d.tar.gz",
+            "vkd3d",
+            "d3d12.dll"
+        )
+        val TURNIP = Comp(
+            "TURNIP",
+            "Mesa Turnip Vulkan 驱动（Adreno）",
+            "turnip.tar.gz",
+            BASE + "turnip.tar.gz",
+            25,
+            "turnip.tar.gz",
+            "turnip",
+            "vulkan.turnip.so"
+        )
+        val XSERVER = Comp(
+            "XSERVER",
+            "内置 XServer（X11 unix socket）",
+            "xserver.tar.gz",
+            BASE + "xserver.tar.gz",
+            10,
+            "xserver.tar.gz",
+            "xserver",
+            "Xvfb"
+        )
+        val CATALOG: List<Comp> = listOf(WINE, FEX, DXVK, VKD3D, TURNIP, XSERVER)
     }
 
     private var assetManager: AssetManager? = null
@@ -47,6 +102,13 @@ class ComponentStore(private val prefix: Prefix) {
     }
 
     fun isWineInstalled(): Boolean = File(prefix.usrDir, "bin/wine").exists()
+
+    fun isInstalled(c: Comp): Boolean {
+        if (File(prefix.usrDir, "bin/" + c.bin).exists()) return true
+        if (File(prefix.usrDir, "bin/" + c.key).exists()) return true
+        val w = File(prefix.usrDir, "bin/wine")
+        return c.key == "wine" && w.exists()
+    }
 
     fun hasBuiltin(c: Comp): Boolean {
         val am = assetManager ?: return false
@@ -95,7 +157,7 @@ class ComponentStore(private val prefix: Prefix) {
             bin.listFiles()?.forEach { it.setExecutable(true, false) }
         } catch (_: Exception) {
         }
-        log("  ${c.type} installed: ${bin.absolutePath}/wine\r\n")
+        log("  ${c.type} installed: ${bin.absolutePath}/${c.bin}\r\n")
     }
 
     // ---------------- 下载（Range 断点续传 + 进度） ----------------

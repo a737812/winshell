@@ -93,6 +93,53 @@ class MainActivity : Activity() {
         handleLaunchIntent()
     }
 
+    /** component / install 命令：列出并安装组件（wine/fex/dxvk/vkd3d/turnip/xserver） */
+    private fun handleComponentCmd(cmd: String) {
+        val parts = cmd.trim().split(Regex("\\s+"))
+        val store = ComponentStore(prefix)
+        store.bindAssets(applicationContext.assets)
+        val target: String
+        if (parts.size >= 2 && parts[0].equals("component", true) && parts[1].equals("install", true)) {
+            target = parts.getOrNull(2) ?: ""
+        } else if (parts.size >= 2 && parts[0].equals("component", true)) {
+            target = parts[1]
+        } else if (parts.size >= 2 && parts[0].equals("install", true)) {
+            target = parts[1]
+        } else {
+            target = ""
+        }
+        if (target.isEmpty() || target == "list" || target == "ls") {
+            term.feed("组件列表：\r\n")
+            for (c in ComponentStore.CATALOG) {
+                val st = when {
+                    store.isInstalled(c) -> "已安装"
+                    store.hasBuiltin(c) -> "未安装（内置）"
+                    else -> "未安装（下载约 ${c.approxMb} MB）"
+                }
+                term.feed("  " + c.key.padEnd(10) + " " + c.name + "  [" + st + "]\r\n")
+            }
+            term.feed("用法: component install <名称>   例如: component install fex\r\n")
+            return
+        }
+        var comp: ComponentStore.Comp? = null
+        for (c in ComponentStore.CATALOG) {
+            if (c.key.equals(target, true) || c.type.equals(target, true)) comp = c
+        }
+        if (comp == null) {
+            term.feed("未知组件: $target（可用: wine fex dxvk vkd3d turnip xserver）\r\n")
+            return
+        }
+        val c = comp
+        term.feed("开始安装组件: ${c.name}\r\n")
+        Thread({
+            try {
+                store.install(c) { m -> runOnUiThread { term.feed(m) } }
+            } catch (t: Throwable) {
+                runOnUiThread { term.feed("[组件安装失败] ${t.javaClass.simpleName}: ${t.message}\r\n") }
+            }
+        }, "component-install").start()
+    }
+
     /** 双向剪贴板：clip 命令写 tmp/clip-uin.bin → 安卓剪贴板；安卓剪贴板 → tmp/clipboard.txt（clipboard 命令可读） */
     private fun startClipSync() {
         Thread({
@@ -225,6 +272,11 @@ class MainActivity : Activity() {
         if (lowCmd == "wizard" || lowCmd == "setup") {
             term.feed("\r\n")
             startActivity(Intent(this, SetupActivity::class.java))
+            return
+        }
+        if (lowCmd == "component" || lowCmd.startsWith("component ") || lowCmd.startsWith("install ")) {
+            term.feed("\r\n")
+            handleComponentCmd(cmd)
             return
         }
         term.feed("\r\n")
