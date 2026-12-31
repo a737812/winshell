@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "winshell"
 include(":app")
+include(":launcher")

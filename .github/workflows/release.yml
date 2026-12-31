@@ -75,6 +75,7 @@ jobs:
         run: |
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk "dist/WinShell-${{ github.ref_name }}-debug.apk"
+          cp launcher/build/outputs/apk/debug/launcher-debug.apk "dist/WinShell-Launcher-${{ github.ref_name }}-debug.apk"
           cp shell/target/x86_64-pc-windows-gnu/release/winsh.exe dist/winsh-x86_64.exe
           cp shell/target/i686-pc-windows-gnu/release/winsh.exe dist/winsh-i686.exe
           cd dist && sha256sum * > SHA256SUMS.txt && ls -la
@@ -87,10 +88,12 @@ jobs:
             WinShell ${{ github.ref_name }}
 
             - `WinShell-${{ github.ref_name }}-debug.apk`：Android App（io.win），自带 winsh 作为 shell
+            - `WinShell-Launcher-${{ github.ref_name }}-debug.apk`：独立启动器插件（io.win.ui），通过 Intent 调起主程序执行 Wine / cmd 命令
             - `winsh-x86_64.exe` / `winsh-i686.exe`：自研 cmd 兼容 shell（Windows PE）
             - `SHA256SUMS.txt`
           files: |
             dist/WinShell-${{ github.ref_name }}-debug.apk
+            dist/WinShell-Launcher-${{ github.ref_name }}-debug.apk
             dist/winsh-x86_64.exe
             dist/winsh-i686.exe
             dist/SHA256SUMS.txt

@@ -788,8 +788,24 @@ impl Interp {
         let path = win_path(target.as_deref().unwrap_or("."));
         let mut out = String::new();
         if !bare {
-            out.push_str(" 驱动器 C 中的卷是 WinShell\r\n");
-            out.push_str(&format!(" 目录: {}\r\n\r\n", prompt_cwd()));
+            let mut shown = target.clone().unwrap_or_else(prompt_cwd);
+            if shown.starts_with('.') || !shown.contains(':') {
+                let cwd = prompt_cwd();
+                if shown.starts_with('.') || shown.starts_with('\\') {
+                    shown = cwd;
+                } else {
+                    shown = format!("{}{}{}", cwd.trim_end_matches('\\'), if cwd.ends_with('\\') { "" } else { "\\" }, shown);
+                }
+            }
+            let drive = if shown.len() >= 2 && shown.as_bytes()[1] == b':' {
+                shown.chars().next().unwrap_or('C').to_ascii_uppercase()
+            } else {
+                'C'
+            };
+            out.push_str(&format!(
+                " 驱动器 {} 中的卷是 WinShell\r\n 卷的序列号是 0D4A-2B1C\r\n\r\n 目录: {}\r\n\r\n",
+                drive, shown
+            ));
         }
         dir_list(Path::new(&path), bare, recursive, &mut out, 0);
         if !bare {

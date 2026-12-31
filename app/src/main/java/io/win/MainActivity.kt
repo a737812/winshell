@@ -71,6 +71,26 @@ class MainActivity : Activity() {
             }, "wine-install").start()
         }
         term.requestFocus()
+        handleLaunchIntent()
+    }
+
+    override fun onNewIntent(intent: android.content.Intent?) {
+        super.onNewIntent(intent)
+        if (intent != null) setIntent(intent)
+        handleLaunchIntent()
+    }
+
+    /** 由外部启动器（io.win.ui）通过 Intent extra "io.win.CMD" 传入要执行的命令 */
+    private fun handleLaunchIntent() {
+        val it = intent ?: return
+        val cmd = it.getStringExtra("io.win.CMD")
+        it.removeExtra("io.win.CMD")
+        if (cmd.isNullOrBlank()) return
+        term.postDelayed({
+            if (!::session.isInitialized) return@postDelayed
+            term.feed(cmd + "\r\n")
+            session.write(cmd + "\n")
+        }, 500)
     }
 
     private fun installSink() {

@@ -71,9 +71,19 @@ jobs:
           "$AAPT" dump permissions app/build/outputs/apk/debug/*.apk | tee /tmp/perms.txt
           grep -q "android.permission.INTERNET" /tmp/perms.txt
 
+      - name: Verify launcher APK (io.win.ui)
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          AAPT="$(ls "$SDK"/build-tools/*/aapt2 2>/dev/null | tail -1)"
+          ls -la launcher/build/outputs/apk/debug/
+          "$AAPT" dump packagename launcher/build/outputs/apk/debug/*.apk | tee /tmp/lpkg.txt
+          grep -q "io.win.ui" /tmp/lpkg.txt
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: WinShell-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            launcher/build/outputs/apk/debug/*.apk
           if-no-files-found: error

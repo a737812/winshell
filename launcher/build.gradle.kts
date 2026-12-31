@@ -1,0 +1,45 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "io.win.ui"
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = "io.win.ui"
+        minSdk = 24
+        targetSdk = 34
+        versionCode = 10
+        versionName = "0.5.1"
+    }
+
+    signingConfigs {
+        create("winshell") {
+            storeFile = file("../keystore/release.jks")
+            storePassword = "winshell2026"
+            keyAlias = "winshell"
+            keyPassword = "winshell2026"
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("winshell")
+        }
+        debug {
+            signingConfig = signingConfigs.getByName("winshell")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+}

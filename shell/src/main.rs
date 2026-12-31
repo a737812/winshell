@@ -388,7 +388,31 @@ impl Interp {
             "call" => Some(self.b_call(args)),
             "title" => Some((0, String::new())),
             "pause" => Some((0, "请按任意键继续. . .\r\n".to_string())),
-            _ => self.try_builtin_extra(cmd, args, stdin_data),
+            _ => {
+                if let Some(r) = self.try_drive_switch(cmd) {
+                    return Some(r);
+                }
+                self.try_builtin_extra(cmd, args, stdin_data)
+            }
+        }
+    }
+
+    /// cmd 语义：`D:` 或 `D:\path` 直接切换当前驱动器和目录
+    fn try_drive_switch(&mut self, cmd: &str) -> Option<(i32, String)> {
+        let b = cmd.as_bytes();
+        if b.len() < 2 || b[1] != b':' || !b[0].is_ascii_alphabetic() {
+            return None;
+        }
+        let drive = (b[0] as char).to_ascii_uppercase();
+        let rest = &cmd[2..];
+        if rest.starts_with('-') {
+            return None;
+        }
+        let full = format!("{}:{}", drive, rest);
+        let mapped = win_path(&full);
+        match env::set_current_dir(&mapped) {
+            Ok(_) => Some((0, String::new())),
+            Err(_) => Some((1, "系统找不到指定的路径。\r\n".to_string())),
         }
     }
 
