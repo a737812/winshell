@@ -18,6 +18,8 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+mod extra;
+
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -338,7 +340,6 @@ impl Interp {
         args: &[String],
         stdin_data: Option<&str>,
     ) -> Option<(i32, String)> {
-        let _ = stdin_data;
         match cmd {
             "echo" => Some(self.b_echo(args)),
             "echo." => Some((0, "\r\n".to_string())),
@@ -371,7 +372,7 @@ impl Interp {
             "call" => Some(self.b_call(args)),
             "title" => Some((0, String::new())),
             "pause" => Some((0, "请按任意键继续. . .\r\n".to_string())),
-            _ => None,
+            _ => self.try_builtin_extra(cmd, args, stdin_data),
         }
     }
 
@@ -1130,6 +1131,48 @@ impl Interp {
 
 // ---------- 工具函数 ----------
 
+fn prompt_string() -> String {
+    if let Ok(t) = env::var("WINSHELL_PROMPT") {
+        if !t.is_empty() {
+            let cwd = prompt_cwd();
+            let drive = cwd
+                .chars()
+                .next()
+                .map(|c| format!("{}:", c))
+                .unwrap_or_default();
+            let cs: Vec<char> = t.chars().collect();
+            let mut out = String::new();
+            let mut i = 0;
+            while i < cs.len() {
+                if cs[i] == '$' && i + 1 < cs.len() {
+                    match cs[i + 1] {
+                        'P' => out.push_str(&cwd),
+                        'N' => out.push_str(&drive),
+                        'G' => out.push('>'),
+                        'L' => out.push('<'),
+                        'Q' => out.push('='),
+                        'S' => out.push(' '),
+                        'A' => out.push('&'),
+                        'V' => out.push_str(VERSION),
+                        '_' => out.push_str("\r\n"),
+                        '$' => out.push('$'),
+                        other => {
+                            out.push('$');
+                            out.push(other);
+                        }
+                    }
+                    i += 2;
+                    continue;
+                }
+                out.push(cs[i]);
+                i += 1;
+            }
+            return out;
+        }
+    }
+    format!("{}> ", prompt_cwd())
+}
+
 fn prompt_cwd() -> String {
     let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let s = cwd.display().to_string();
@@ -1549,7 +1592,7 @@ fn repl(it: &mut Interp) {
     let stdin = io::stdin();
     let mut line = String::new();
     loop {
-        print!("{}> ", prompt_cwd());
+        print!("{}", prompt_string());
         let _ = io::stdout().flush();
         line.clear();
         match stdin.read_line(&mut line) {
