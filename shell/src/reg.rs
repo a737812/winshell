@@ -731,7 +731,8 @@ fn reg_value_line(v: &Val, out: &mut String) {
 
 fn export_subtree(db: &Db, root: &str, opts: &Opts) -> String {
     let mut out = String::from("Windows Registry Editor Version 5.00\r\n\r\n");
-    for kp in db.subtree(&low(root)) {
+    let rootn = norm_path(root).unwrap_or_else(|| root.to_string());
+    for kp in db.subtree(&low(&rootn)) {
         let l = low(&kp);
         if let Some(k) = db.get(&l) {
             out.push_str(&format!("[{}]\r\n", k.path));
