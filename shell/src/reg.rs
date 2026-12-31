@@ -1040,6 +1040,21 @@ fn cmd_add(db: &mut Db, args: &[String]) -> (i32, String) {
         Ok(d) => d,
         Err(_) => return err_args(),
     };
+    let existed = db
+        .get(&l)
+        .map(|k| k.vals.iter().any(|v| low(&v.name) == low(&vname)))
+        .unwrap_or(false);
+    if existed && !o.force {
+        let shown = if vname.is_empty() { "(默认)".to_string() } else { vname.clone() };
+        let ans = crate::prompt_line(&format!("值 {} 存在，是否覆盖(Y/N)? ", shown));
+        let yes = match &ans {
+            None => true,
+            Some(a) => a.is_empty() || a.eq_ignore_ascii_case("y") || a.eq_ignore_ascii_case("yes"),
+        };
+        if !yes {
+            return (0, String::new());
+        }
+    }
     db.set_value(&l, Val { name: vname, kind, data });
     ok_done()
 }

@@ -1,8 +1,8 @@
 package io.win
 
+import android.content.res.AssetManager
 import android.system.Os
 import java.io.BufferedInputStream
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -13,11 +13,20 @@ import java.util.zip.GZIPInputStream
 
 /**
  * 组件安装器（类似 Termux 的 pkg）：
- * 从 GitHub Releases 的 components 仓下载组件 tar.gz，解到 files/usr（bin / lib / share）。
+ *  1. 优先使用 APK 内内置的 assets/wine.wcp.tar.gz（零下载、秒装）
+ *  2. 没有内置时从 GitHub Releases components 仓下载（断点续传 + 进度）
+ *  3. 解压优先调用系统 tar（原生速度），否则流式 Java 解压（不整包进内存）
  */
 class ComponentStore(private val prefix: Prefix) {
 
-    data class Comp(val type: String, val name: String, val fileName: String, val url: String, val approxMb: Int)
+    data class Comp(
+        val type: String,
+        val name: String,
+        val fileName: String,
+        val url: String,
+        val approxMb: Int,
+        val asset: String
+    )
 
     companion object {
         const val BASE = "https://github.com/a737812/winshell/releases/download/components/"
@@ -26,30 +35,74 @@ class ComponentStore(private val prefix: Prefix) {
             "Wine proton-exp-11.0 (generic arm64)",
             "wine-proton-exp-11.0-generic.wcp.tar.gz",
             BASE + "wine-proton-exp-11.0-generic.wcp.tar.gz",
-            80
+            80,
+            "wine.wcp.tar.gz"
         )
+    }
+
+    private var assetManager: AssetManager? = null
+
+    fun bindAssets(am: AssetManager) {
+        assetManager = am
     }
 
     fun isWineInstalled(): Boolean = File(prefix.usrDir, "bin/wine").exists()
 
-    fun install(c: Comp, log: (String) -> Unit) {
-        prefix.ensure()
-        val cache = File(prefix.tmpDir, "components").apply { mkdirs() }
-        val tgz = File(cache, c.fileName)
-        if (!tgz.exists() || tgz.length() < 1024) {
-            log("  downloading ${c.name} (~${c.approxMb} MB)...\r\n")
-            download(c.url, tgz)
+    fun hasBuiltin(c: Comp): Boolean {
+        val am = assetManager ?: return false
+        return try {
+            val arr = am.list("")
+            arr != null && arr.any { it == c.asset }
+        } catch (_: Exception) {
+            false
         }
-        log("  extracting...\r\n")
-        extractTarGz(tgz, prefix.usrDir)
-        val bin = File(prefix.usrDir, "bin")
-        bin.listFiles()?.forEach { try { it.setExecutable(true, false) } catch (_: Exception) {} }
-        try { tgz.delete() } catch (_: Exception) {}
-        log("  wine installed: ${bin.absolutePath}/wine\r\n")
     }
 
-    private fun download(url: String, dst: File) {
+    fun install(c: Comp, log: (String) -> Unit) {
+        prefix.ensure()
+        val dest = prefix.usrDir
+        if (hasBuiltin(c)) {
+            log("  extracting built-in ${c.name} (no download)...\r\n")
+            assetManager!!.open(c.asset).use { ins ->
+                extractStream(ins, dest, log)
+            }
+            finish(c, log)
+            return
+        }
+        val cache = File(prefix.tmpDir, "components").apply { mkdirs() }
+        val tgz = File(cache, c.fileName)
+        val expect = c.approxMb.toLong() * 1024L * 1024L
+        if (!tgz.exists() || (expect > 0 && tgz.length() < expect / 4)) {
+            log("  downloading ${c.name} (~${c.approxMb} MB)...\r\n")
+            download(c.url, tgz, log)
+        } else {
+            log("  using cached ${c.fileName} (${tgz.length() / 1024 / 1024} MB)\r\n")
+        }
+        log("  extracting...\r\n")
+        if (!extractSystemTar(tgz, dest, log)) {
+            tgz.inputStream().use { ins -> extractStream(ins, dest, log) }
+        }
+        try {
+            tgz.delete()
+        } catch (_: Exception) {
+        }
+        finish(c, log)
+    }
+
+    private fun finish(c: Comp, log: (String) -> Unit) {
+        val bin = File(prefix.usrDir, "bin")
+        try {
+            bin.listFiles()?.forEach { it.setExecutable(true, false) }
+        } catch (_: Exception) {
+        }
+        log("  ${c.type} installed: ${bin.absolutePath}/wine\r\n")
+    }
+
+    // ---------------- 下载（Range 断点续传 + 进度） ----------------
+
+    private fun download(url: String, dst: File, log: (String) -> Unit) {
         val tmp = File(dst.absolutePath + ".part")
+        var have = if (tmp.exists()) tmp.length() else 0L
         var u = URL(url)
         var conn: HttpURLConnection
         var hops = 0
@@ -59,6 +112,7 @@ class ComponentStore(private val prefix: Prefix) {
             conn.connectTimeout = 30000
             conn.readTimeout = 60000
             conn.setRequestProperty("User-Agent", "WinShell/" + Version.NAME)
+            if (have > 0) conn.setRequestProperty("Range", "bytes=$have-")
             val code = conn.responseCode
             if (code in 300..399) {
                 val loc = conn.getHeaderField("Location")
@@ -68,23 +122,70 @@ class ComponentStore(private val prefix: Prefix) {
                 hops++
                 continue
             }
-            if (code != 200) throw IOException("HTTP $code")
+            if (code == 416) {
+                conn.disconnect()
+                if (!tmp.renameTo(dst)) throw IOException("rename failed")
+                return
+            }
+            if (code != 200 && code != 206) throw IOException("HTTP $code")
+            if (code == 200) {
+                have = 0L
+            }
             break
         }
+        val total = conn.contentLengthLong + have
         conn.inputStream.use { ins ->
-            FileOutputStream(tmp).use { out ->
-                val buf = ByteArray(64 * 1024)
+            val out = FileOutputStream(tmp, have > 0)
+            try {
+                val buf = ByteArray(1024 * 1024)
+                var lastPct = -1
+                var done = have
+                var lastLog = System.currentTimeMillis()
                 while (true) {
                     val n = ins.read(buf)
                     if (n < 0) break
                     out.write(buf, 0, n)
+                    done += n
+                    val pct = if (total > 0) ((done * 100) / total).toInt() else -1
+                    if (pct != lastPct && System.currentTimeMillis() - lastLog > 400) {
+                        lastPct = pct
+                        lastLog = System.currentTimeMillis()
+                        if (pct >= 0) log("  downloading... $pct% (${done / 1024 / 1024}/${total / 1024 / 1024} MB)\r")
+                    }
                 }
+                out.flush()
+            } finally {
+                out.close()
             }
         }
         if (!tmp.renameTo(dst)) throw IOException("rename failed")
     }
 
-    // ---------------- tar.gz 解包（内置 GZIP + 极简 tar 读取） ----------------
+    // ---------------- 解压：系统 tar 优先 ----------------
+
+    private fun extractSystemTar(gz: File, dest: File, log: (String) -> Unit): Boolean {
+        val tar = File("/system/bin/tar")
+        if (!tar.exists() || !tar.canExecute()) return false
+        return try {
+            dest.mkdirs()
+            val p = ProcessBuilder(tar.absolutePath, "-xzf", gz.absolutePath, "-C", dest.absolutePath)
+                .redirectErrorStream(true)
+                .start()
+            val out = p.inputStream.bufferedReader().readText()
+            val rc = p.waitFor()
+            if (rc != 0) {
+                log("  (system tar exit $rc, fallback)\r\n")
+                false
+            } else {
+                log("  extracted with system tar\r\n")
+                true
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    // ---------------- Java 流式解压（大缓冲、不整包进内存、symlink 延后） ----------------
 
     private fun readFully(ins: InputStream, buf: ByteArray): Boolean {
         var off = 0
@@ -94,6 +195,16 @@ class ComponentStore(private val prefix: Prefix) {
             off += n
         }
         return true
+    }
+
+    private fun skipFully(ins: InputStream, count: Long) {
+        var remain = count
+        val buf = ByteArray(64 * 1024)
+        while (remain > 0) {
+            val n = ins.read(buf, 0, minOf(buf.size.toLong(), remain).toInt())
+            if (n < 0) break
+            remain -= n
+        }
     }
 
     private fun parseOctal(hdr: ByteArray, off: Int, len: Int): Long {
@@ -114,11 +225,16 @@ class ComponentStore(private val prefix: Prefix) {
         return v
     }
 
-    private fun extractTarGz(gz: File, dest: File) {
+    private class Symlink(val target: File, val link: String)
+
+    private fun extractStream(raw: InputStream, dest: File, log: (String) -> Unit) {
         dest.mkdirs()
         val rootPath = dest.canonicalPath
-        GZIPInputStream(BufferedInputStream(gz.inputStream(), 65536), 65536).use { zin ->
+        val symlinks = ArrayList<Symlink>()
+        var entries = 0
+        GZIPInputStream(BufferedInputStream(raw, 1 shl 20), 1 shl 20).use { zin ->
             val hdr = ByteArray(512)
+            val buf = ByteArray(1 shl 20)
             var longName: String? = null
             var paxPath: String? = null
             while (true) {
@@ -130,33 +246,31 @@ class ComponentStore(private val prefix: Prefix) {
                 val type = hdr[156].toInt().toChar()
                 val linkName = String(hdr, 157, 100, Charsets.UTF_8).substringBefore('\u0000')
                 val hdrName = if (prefixField.isNotEmpty()) "$prefixField/$rawName" else rawName
+                val pad = ((512 - (size % 512)) % 512)
 
-                var data: ByteArray? = null
-                if (size > 0) {
-                    val bos = ByteArrayOutputStream()
-                    var remain = size
-                    val buf = ByteArray(64 * 1024)
-                    while (remain > 0) {
-                        val n = zin.read(buf, 0, minOf(buf.size.toLong(), remain).toInt())
-                        if (n < 0) break
-                        bos.write(buf, 0, n)
-                        remain -= n
+                if (type == 'L' || type == 'x' || type == 'g' || type == 'K') {
+                    val data = if (size > 0 && size < (1L shl 22)) {
+                        val b = ByteArray(size.toInt())
+                        var off = 0
+                        while (off < b.size) {
+                            val n = zin.read(b, off, b.size - off)
+                            if (n < 0) break
+                            off += n
+                        }
+                        b
+                    } else {
+                        skipFully(zin, size)
+                        null
                     }
-                    val pad = ((512 - (size % 512)) % 512).toInt()
-                    if (pad > 0) readFully(zin, ByteArray(pad))
-                    data = bos.toByteArray()
-                }
-
-                when (type) {
-                    'L' -> {
-                        if (data != null) longName = String(data, Charsets.UTF_8).substringBefore('\u0000').trim()
-                        continue
+                    if (pad > 0) skipFully(zin, pad)
+                    if (data != null) {
+                        when (type) {
+                            'L' -> longName = String(data, Charsets.UTF_8).substringBefore('\u0000').trim()
+                            'x' -> paxPath = parsePaxPath(data)
+                            else -> {}
+                        }
                     }
-                    'x' -> {
-                        if (data != null) paxPath = parsePaxPath(data)
-                        continue
-                    }
-                    'g' -> continue
+                    continue
                 }
 
                 val name0 = longName ?: paxPath ?: hdrName
@@ -165,28 +279,59 @@ class ComponentStore(private val prefix: Prefix) {
                 var name = name0
                 while (name.startsWith("./")) name = name.substring(2)
                 name = name.trimStart('/')
-                if (name.isEmpty() || name.contains("..")) continue
+                val safe = name.isNotEmpty() && !name.contains("..")
                 val target = File(dest, name)
-                if (!target.canonicalPath.startsWith(rootPath)) continue
+                val inside = try {
+                    target.canonicalPath.startsWith(rootPath)
+                } catch (_: Exception) {
+                    false
+                }
 
                 when (type) {
-                    '5' -> target.mkdirs()
-                    '0', '\u0000' -> {
-                        if (data != null) {
-                            target.parentFile?.mkdirs()
-                            FileOutputStream(target).use { it.write(data) }
-                        }
+                    '5' -> {
+                        if (safe && inside) target.mkdirs()
+                        skipFully(zin, size + pad)
                     }
                     '2' -> {
+                        if (safe && inside) symlinks.add(Symlink(target, linkName))
+                        skipFully(zin, size + pad)
+                    }
+                    '0', '\u0000' -> {
+                        if (!safe || !inside) {
+                            skipFully(zin, size + pad)
+                            continue
+                        }
+                        target.parentFile?.mkdirs()
+                        var remain = size
+                        val fos = FileOutputStream(target)
                         try {
-                            target.parentFile?.mkdirs()
-                            if (!target.exists()) Os.symlink(linkName, target.absolutePath)
-                        } catch (_: Exception) {
+                            while (remain > 0) {
+                                val n = zin.read(buf, 0, minOf(buf.size.toLong(), remain).toInt())
+                                if (n < 0) break
+                                fos.write(buf, 0, n)
+                                remain -= n
+                            }
+                        } finally {
+                            fos.close()
+                        }
+                        if (pad > 0) skipFully(zin, pad)
+                        entries++
+                        if (entries % 400 == 0) {
+                            log("  extracting... $entries files\r")
                         }
                     }
+                    else -> skipFully(zin, size + pad)
                 }
             }
         }
+        for (s in symlinks) {
+            try {
+                s.target.parentFile?.mkdirs()
+                if (!s.target.exists()) Os.symlink(s.link, s.target.absolutePath)
+            } catch (_: Exception) {
+            }
+        }
+        log("  extracted $entries files, ${symlinks.size} symlinks\r\n")
     }
 
     private fun parsePaxPath(data: ByteArray): String? {

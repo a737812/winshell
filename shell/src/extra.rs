@@ -102,6 +102,9 @@ impl Interp {
         args: &[String],
         stdin_data: Option<&str>,
     ) -> Option<(i32, String)> {
+        if let Some(r) = crate::sysreal::try_real(cmd, args, stdin_data) {
+            return Some(r);
+        }
         match cmd {
             "chcp" => Some(self.x_chcp(args)),
             "color" => Some(self.x_color(args)),
@@ -618,6 +621,9 @@ impl Interp {
         }
         if rest.is_empty() {
             return (0, String::new());
+        }
+        if let Some(r) = crate::sysreal::run_file(&rest[0], &rest[1..]) {
+            return r;
         }
         let mut c = Command::new(&rest[0]);
         c.args(&rest[1..]);

@@ -77,6 +77,23 @@ class LauncherActivity : Activity() {
             launch("wine C:\\Windows\\System32\\notepad.exe")
         }
 
+        root.addView(section("子系统"))
+        addButton(root, "内核宿主 winkrnl", "winkrnl status / list / load <驱动.sys>", "#102A2F") {
+            launch("winkrnl status")
+        }
+        addButton(root, "驱动列表", "driverquery", "#102A2F") {
+            launch("driverquery")
+        }
+        addButton(root, "网络配置", "ipconfig /all（真实读取系统接口）", "#102A2F") {
+            launch("ipconfig /all")
+        }
+        addButton(root, "计划任务", "schtasks /query", "#102A2F") {
+            launch("schtasks /query")
+        }
+        addButton(root, "服务列表", "sc query", "#102A2F") {
+            launch("sc query")
+        }
+
         root.addView(section("诊断"))
         addButton(root, "系统信息", "systeminfo", "#102A2F") {
             launch("systeminfo")

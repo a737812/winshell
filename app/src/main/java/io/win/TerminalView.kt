@@ -43,6 +43,9 @@ class TerminalView(context: Context) : View(context) {
 
     var sink: InputSink? = null
 
+    /** OSC 0/2 设置窗口标题时回调 */
+    var onTitle: ((String) -> Unit)? = null
+
     private class Span(val sb: StringBuilder, var color: Int)
 
     private class Line {
@@ -107,6 +110,8 @@ class TerminalView(context: Context) : View(context) {
     private var inEsc = false
     private var escOsc = false
     private val esc = StringBuilder()
+    private val oscBuf = StringBuilder()
+    private var textCursorVisible = true
     private var curColor = DEFAULT_COLOR
 
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -166,8 +171,12 @@ class TerminalView(context: Context) : View(context) {
             if (inEsc) {
                 if (escOsc) {
                     if (ch == '\u0007' || ch == '\u001b') {
+                        handleOsc(oscBuf.toString())
+                        oscBuf.setLength(0)
                         escOsc = false
                         inEsc = false
+                    } else if (oscBuf.length < 512) {
+                        oscBuf.append(ch)
                     }
                     continue
                 }
@@ -175,6 +184,7 @@ class TerminalView(context: Context) : View(context) {
                     when (ch) {
                         ']' -> {
                             escOsc = true
+                            oscBuf.setLength(0)
                             continue
                         }
                         '[' -> {
@@ -235,13 +245,65 @@ class TerminalView(context: Context) : View(context) {
             }
             'K' -> when (params) {
                 "", "0" -> cur.truncate(cur.col)
+                "1" -> {
+                    val keep = cur.col
+                    cur.clear()
+                    for (i in 0 until keep) cur.put(' ', curColor)
+                }
                 "2" -> cur.clear()
                 else -> {
                 }
             }
+            'D' -> {
+                val n = (params.toIntOrNull() ?: 1).coerceIn(0, 500)
+                repeat(n) { if (cur.col > 0) cur.col -= 1 }
+            }
+            'C' -> {
+                val n = (params.toIntOrNull() ?: 1).coerceIn(0, 500)
+                repeat(n) { cur.put(' ', curColor) }
+            }
+            'G' -> {
+                val c = ((params.toIntOrNull() ?: 1) - 1).coerceAtLeast(0)
+                while (cur.col > c) cur.col -= 1
+                while (cur.col < c) cur.put(' ', curColor)
+            }
+            'H', 'f' -> {
+                // 光标置位：清空当前行从头开始（行模型下近似）
+                cur.clear()
+            }
+            'h', 'l' -> {
+                if (params.contains("25")) textCursorVisible = (final == 'h')
+            }
             else -> {
             }
         }
+    }
+
+    private fun handleOsc(s: String) {
+        val idx = s.indexOf(';')
+        if (idx <= 0) return
+        val code = s.substring(0, idx)
+        val body = s.substring(idx + 1)
+        if (code == "0" || code == "2") {
+            onTitle?.invoke(body)
+        }
+    }
+
+    private fun clamp255(v: Int): Int = if (v < 0) 0 else if (v > 255) 255 else v
+
+    private fun xterm256(n: Int): Int {
+        val v = clamp255(n)
+        if (v < 16) return PALETTE[v]
+        if (v >= 232) {
+            val g = 8 + (v - 232) * 10
+            return Color.rgb(g, g, g)
+        }
+        val idx = v - 16
+        val r = idx / 36
+        val g = (idx / 6) % 6
+        val b = idx % 6
+        val lv = intArrayOf(0, 95, 135, 175, 215, 255)
+        return Color.rgb(lv[r], lv[g], lv[b])
     }
 
     private fun applySgr(params: String) {
@@ -249,16 +311,34 @@ class TerminalView(context: Context) : View(context) {
             curColor = DEFAULT_COLOR
             return
         }
-        for (p in params.split(';')) {
-            val n = p.toIntOrNull() ?: continue
+        val f = ArrayList<Int>()
+        for (p in params.split(';')) f.add(p.toIntOrNull() ?: -1)
+        var i = 0
+        while (i < f.size) {
+            val n = f[i]
             when {
-                n == 0 -> curColor = DEFAULT_COLOR
+                n == 0 || n == -1 -> curColor = DEFAULT_COLOR
                 n in 30..37 -> curColor = PALETTE[n - 30]
                 n in 90..97 -> curColor = PALETTE[n - 90 + 8]
                 n == 39 -> curColor = DEFAULT_COLOR
+                n == 38 && i + 1 < f.size && f[i + 1] == 5 && i + 2 < f.size -> {
+                    curColor = xterm256(f[i + 2])
+                    i += 2
+                }
+                n == 38 && i + 1 < f.size && f[i + 1] == 2 && i + 4 < f.size -> {
+                    curColor = Color.rgb(clamp255(f[i + 2]), clamp255(f[i + 3]), clamp255(f[i + 4]))
+                    i += 4
+                }
+                n == 48 && i + 1 < f.size && f[i + 1] == 5 && i + 2 < f.size -> {
+                    i += 2
+                }
+                n == 48 && i + 1 < f.size && f[i + 1] == 2 && i + 4 < f.size -> {
+                    i += 4
+                }
                 else -> {
                 }
             }
+            i++
         }
     }
 
@@ -315,7 +395,7 @@ class TerminalView(context: Context) : View(context) {
             y += lineH
         }
 
-        if (cursorOn && scrollOffset == 0 && n > 0 && blocks[0].line === cur) {
+        if (textCursorVisible && cursorOn && scrollOffset == 0 && n > 0 && blocks[0].line === cur) {
             val b = blocks[0]
             val cx = (cur.col - b.from) * charW
             val cy = -fm.ascent + (n - 1) * lineH

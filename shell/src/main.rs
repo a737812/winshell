@@ -21,6 +21,7 @@ use std::process::{Command, Stdio};
 mod extra;
 mod reg;
 mod syscmds;
+mod sysreal;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -1113,6 +1114,11 @@ impl Interp {
         args: &[String],
         stdin_data: Option<&str>,
     ) -> (i32, String) {
+        // .exe / .msi / .com → 交给 Wine 启动链路
+        if let Some(r) = crate::sysreal::run_file(name, args) {
+            self.errorlevel = r.0;
+            return r;
+        }
         // Android: 私有目录里的可执行文件不能直接 execve → 走 /system/bin/linker64
         let mut program = name.to_string();
         let mut pre: Vec<String> = Vec::new();
@@ -1855,7 +1861,35 @@ fn repl(it: &mut Interp) {
     }
 }
 
+/// 交互式确认：打印提示并从 stdin 读一行（非 tty/无输入时返回 None）
+pub(crate) fn prompt_line(prompt: &str) -> Option<String> {
+    use std::io::BufRead;
+    print!("{}", prompt);
+    let _ = io::stdout().flush();
+    let mut s = String::new();
+    let stdin = io::stdin();
+    match stdin.lock().read_line(&mut s) {
+        Ok(n) if n > 0 => Some(s.trim().to_string()),
+        _ => None,
+    }
+}
+
+fn load_subst() {
+    if let Ok(p) = env::var("PREFIX") {
+        let f = PathBuf::from(p).join("etc").join("subst.txt");
+        if let Ok(text) = fs::read_to_string(f) {
+            for line in text.lines() {
+                let parts: Vec<&str> = line.splitn(2, '|').collect();
+                if parts.len() == 2 && parts[0].len() == 1 {
+                    env::set_var(format!("WINSHELL_DRIVE_{}", parts[0].to_ascii_uppercase()), parts[1]);
+                }
+            }
+        }
+    }
+}
+
 fn main() {
+    load_subst();
     let args: Vec<String> = env::args().collect();
     for a in &args[1..] {
         if a == "--version" || a == "-v" || a == "/?" || a == "-h" || a == "--help" {

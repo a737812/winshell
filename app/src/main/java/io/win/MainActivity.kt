@@ -40,6 +40,7 @@ class MainActivity : Activity() {
         setContentView(root)
 
         installSink()
+        term.onTitle = { t -> runOnUiThread { if (t.isNotEmpty()) title = t } }
         term.feed(prefix.banner())
 
         session = Session(
@@ -51,6 +52,8 @@ class MainActivity : Activity() {
         session.start()
         term.feed("  shell  : " + session.shellLabel + "\r\n\r\n")
         val store = ComponentStore(prefix)
+        store.bindAssets(applicationContext.assets)
+        startClipSync()
         if (!store.isWineInstalled()) {
             Thread({
                 try {
@@ -78,6 +81,51 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         if (intent != null) setIntent(intent)
         handleLaunchIntent()
+    }
+
+    /** 双向剪贴板：clip 命令写 tmp/clip-uin.bin → 安卓剪贴板；安卓剪贴板 → tmp/clipboard.txt（clipboard 命令可读） */
+    private fun startClipSync() {
+        Thread({
+            val cm = getSystemService(android.content.ClipboardManager::class.java)
+            val outFile = File(prefix.tmpDir, "clip-uin.bin")
+            val inFile = File(prefix.tmpDir, "clipboard.txt")
+            var lastOut = -1L
+            var lastIn = ""
+            while (true) {
+                try {
+                    if (outFile.exists()) {
+                        val lm = outFile.lastModified()
+                        if (lm != lastOut) {
+                            lastOut = lm
+                            val txt = outFile.readText()
+                            runOnUiThread {
+                                try {
+                                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("winsh", txt))
+                                } catch (_: Exception) {
+                                }
+                            }
+                        }
+                    }
+                    val cur = try {
+                        cm?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString() ?: ""
+                    } catch (_: Exception) {
+                        ""
+                    }
+                    if (cur.isNotEmpty() && cur != lastIn) {
+                        lastIn = cur
+                        try {
+                            inFile.writeText(cur)
+                        } catch (_: Exception) {
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+                try {
+                    Thread.sleep(800)
+                } catch (_: Exception) {
+                }
+            }
+        }, "clip-sync").start()
     }
 
     /** 由外部启动器（io.win.ui）通过 Intent extra "io.win.CMD" 传入要执行的命令 */
