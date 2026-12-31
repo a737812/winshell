@@ -11,8 +11,8 @@ android {
         applicationId = "io.win.ui"
         minSdk = 24
         targetSdk = 34
-        versionCode = 15
-        versionName = "0.6.4"
+        versionCode = 16
+        versionName = "0.6.5"
     }
 
     signingConfigs {

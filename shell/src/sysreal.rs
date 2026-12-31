@@ -1005,7 +1005,21 @@ fn run_prefix_bin(bin: &Path, args: &[String]) -> (i32, String) {
     c.args(args);
     c.env("WINEPREFIX", pfx().display().to_string());
     c.env("WINEDEBUG", "-all");
-    c.env("WINEDLLOVERRIDES", "winemenubuilder.exe=d");
+    // 装了 DXVK / VKD3D 就强制走 native DLL
+    let sys32 = pfx().join("c").join("Windows").join("System32");
+    let mut ov = "winemenubuilder.exe=d".to_string();
+    for (dll, name) in [
+        ("d3d11.dll", "d3d11,d3d10core,dxgi"),
+        ("d3d9.dll", "d3d9"),
+        ("d3d12.dll", "d3d12,d3d12core"),
+    ] {
+        if sys32.join(dll).is_file() {
+            ov.push(';');
+            ov.push_str(name);
+            ov.push_str("=n");
+        }
+    }
+    c.env("WINEDLLOVERRIDES", ov);
     c.env("WINEARCH", "win64");
     let ws = pfx().join("usr/bin/wineserver");
     if ws.is_file() {

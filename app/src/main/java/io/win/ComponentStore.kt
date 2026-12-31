@@ -106,6 +106,8 @@ class ComponentStore(private val prefix: Prefix) {
     fun isInstalled(c: Comp): Boolean {
         if (File(prefix.usrDir, "bin/" + c.bin).exists()) return true
         if (File(prefix.usrDir, "bin/" + c.key).exists()) return true
+        if (File(prefix.driveC, "Windows/System32/" + c.bin).exists()) return true
+        if (File(prefix.usrDir, "lib/" + c.bin).exists()) return true
         val w = File(prefix.usrDir, "bin/wine")
         return c.key == "wine" && w.exists()
     }
@@ -162,6 +164,25 @@ class ComponentStore(private val prefix: Prefix) {
                     if (src.exists()) {
                         src.copyTo(File(bin, n), overwrite = true)
                         src.delete()
+                    }
+                }
+            }
+            // 通用：顶层平铺的 DLL 移入 C:\Windows\System32，.so 移入 usr/lib
+            if (c.key != "fex") {
+                val sys32 = File(prefix.driveC, "Windows/System32")
+                sys32.mkdirs()
+                val lib = File(prefix.usrDir, "lib")
+                lib.mkdirs()
+                prefix.usrDir.listFiles()?.forEach { f ->
+                    if (f.isFile) {
+                        val n = f.name.lowercase()
+                        if (n.endsWith(".dll")) {
+                            f.copyTo(File(sys32, f.name), overwrite = true)
+                            f.delete()
+                        } else if (n.endsWith(".so")) {
+                            f.copyTo(File(lib, f.name), overwrite = true)
+                            f.delete()
+                        }
                     }
                 }
             }
