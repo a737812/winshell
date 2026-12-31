@@ -850,3 +850,123 @@ fn tree_walk(dir: &Path, prefix: &str, out: &mut String, dirs_only: bool, depth:
         }
     }
 }
+
+impl Interp {
+    fn x_dir(&mut self, args: &[String]) -> (i32, String) {
+        let mut bare = false;
+        let mut recursive = false;
+        let mut target: Option<String> = None;
+        for a in args {
+            if a.starts_with('/') {
+                let fl = a[1..].to_ascii_lowercase();
+                if fl.contains('b') {
+                    bare = true;
+                }
+                if fl.contains('s') {
+                    recursive = true;
+                }
+                continue;
+            }
+            target = Some(a.clone());
+        }
+        let path = win_path(target.as_deref().unwrap_or("."));
+        let mut out = String::new();
+        if !bare {
+            out.push_str(" 驱动器 C 中的卷是 WinShell\r\n");
+            out.push_str(&format!(" 目录: {}\r\n\r\n", prompt_cwd()));
+        }
+        dir_list(Path::new(&path), bare, recursive, &mut out, 0);
+        if !bare {
+            out.push_str("\r\n");
+        }
+        (0, out)
+    }
+}
+
+fn dir_list(dir: &Path, bare: bool, recursive: bool, out: &mut String, depth: u32) {
+    if depth > 10 {
+        return;
+    }
+    let rd = match fs::read_dir(dir) {
+        Ok(r) => r,
+        Err(_) => {
+            if !bare {
+                out.push_str(&format!("找不到路径: {}\r\n", dir.display()));
+            }
+            return;
+        }
+    };
+    let mut entries: Vec<_> = rd.flatten().collect();
+    entries.sort_by_key(|e| e.file_name());
+    let mut files = 0u32;
+    let mut dirs = 0u32;
+    if bare && recursive {
+        out.push_str(&format!(" 目录: {}\r\n", dir.display()));
+    }
+    for e in &entries {
+        let name = e.file_name().to_string_lossy().to_string();
+        let is_dir = e.path().is_dir();
+        let size = e.metadata().map(|m| m.len()).unwrap_or(0);
+        if bare {
+            out.push_str(&name);
+            out.push_str("\r\n");
+        } else if is_dir {
+            dirs += 1;
+            out.push_str(&format!("2026/01/01  00:00    <DIR>          {}\r\n", name));
+        } else {
+            files += 1;
+            out.push_str(&format!("2026/01/01  00:00 {:>14} {}\r\n", size, name));
+        }
+        if is_dir && recursive {
+            dir_list(&e.path(), bare, recursive, out, depth + 1);
+        }
+    }
+    if !bare {
+        out.push_str(&format!("{:>14} 个文件\r\n", files));
+        out.push_str(&format!("{:>14} 个目录\r\n", dirs));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn t_if_else_block() {
+        let mut it = Interp::new();
+        let (_, o) = it.run_line("if 1==1 (echo a & echo b) else (echo c)");
+        assert!(o.contains("a") && o.contains("b") && !o.contains("c"), "{}", o);
+        let (_, o2) = it.run_line("if 1==2 (echo a) else (echo c)");
+        assert!(o2.contains("c") && !o2.contains("a"), "{}", o2);
+    }
+
+    #[test]
+    fn t_multiline_block() {
+        let lines: Vec<String> = vec![
+            "if exist nope_dir_xyz (".to_string(),
+            "echo yes".to_string(),
+            ") else (".to_string(),
+            "echo no".to_string(),
+            ")".to_string(),
+        ];
+        let j = join_paren_blocks(&lines);
+        assert_eq!(j.len(), 1, "{:?}", j);
+        let mut it = Interp::new();
+        let (_, o) = it.run_line(&j[0]);
+        assert!(o.contains("no"), "{}", o);
+    }
+
+    #[test]
+    fn t_for_f_tokens_delims() {
+        let mut it = Interp::new();
+        let (_, o) = it.run_line("for /f \"tokens=2 delims=,\" %i in ('echo a,b,c') do echo %i");
+        assert_eq!(o.trim(), "b", "{}", o);
+    }
+
+    #[test]
+    fn t_set_p() {
+        let mut it = Interp::new();
+        let (c, _) = it.run_line("set /p WINSH_SP=请输入: ");
+        assert_eq!(c, 0);
+    }
+}

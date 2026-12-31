@@ -223,6 +223,20 @@ impl Interp {
             return (self.errorlevel, String::new());
         }
 
+        let tl = l.trim();
+        if tl.starts_with('(') {
+            let exp = self.expand(tl);
+            let toks = tokenize(&exp);
+            let (inner, after) = take_paren_block(&toks, 0);
+            let cmd = join_tokens(&inner);
+            let (code, out) = self.run_line(&cmd);
+            if after < toks.len() {
+                let rest = join_tokens(&toks[after..]);
+                let (c2, o2) = self.run_line(&rest);
+                return (c2, format!("{}{}", out, o2));
+            }
+            return (code, out);
+        }
         let segs = split_commands(l);
         let mut out = String::new();
         let mut last = self.errorlevel;
@@ -348,7 +362,7 @@ impl Interp {
             "exit" => Some(self.b_exit(args)),
             "set" => Some(self.b_set(args)),
             "cd" | "chdir" => Some(self.b_cd(args)),
-            "dir" => Some(self.b_dir(args)),
+            "dir" => Some(self.x_dir(args)),
             "type" => Some(self.b_type(args)),
             "md" | "mkdir" => Some(self.b_mkdir(args)),
             "rd" | "rmdir" => Some(self.b_rmdir(args)),
@@ -411,6 +425,25 @@ impl Interp {
     }
 
     fn b_set(&mut self, args: &[String]) -> (i32, String) {
+        if !args.is_empty() && args[0].eq_ignore_ascii_case("/p") {
+            let spec = args[1..].join(" ");
+            let (name, prompt) = match spec.find('=') {
+                Some(eq) => (spec[..eq].trim().to_string(), spec[eq + 1..].to_string()),
+                None => (spec.trim().to_string(), String::new()),
+            };
+            if name.is_empty() {
+                return (1, "缺少变量名。\r\n".to_string());
+            }
+            let mut line = String::new();
+            let _ = io::stdin().read_line(&mut line);
+            let v = line.trim_end_matches(|ch| ch == '\r' || ch == '\n').to_string();
+            if v.is_empty() {
+                env::remove_var(&name);
+            } else {
+                env::set_var(&name, v);
+            }
+            return (0, if prompt.is_empty() { String::new() } else { prompt });
+        }
         if args.is_empty() {
             let mut vars: Vec<(String, String)> = env::vars().collect();
             vars.sort();
@@ -832,14 +865,37 @@ impl Interp {
             };
         }
         let cond = if negate { !cond } else { cond };
-        if !cond {
-            return (self.errorlevel, String::new());
-        }
         if i >= t.len() {
             return (self.errorlevel, String::new());
         }
-        let cmdline = join_tokens(&t[i..]);
-        self.exec_segment(&cmdline, stdin_data)
+        let (then_toks, after) = if t[i].starts_with('(') {
+            take_paren_block(t, i)
+        } else {
+            (t[i..].to_vec(), t.len())
+        };
+        let mut else_toks: Option<Vec<String>> = None;
+        if after < t.len() && t[after].eq_ignore_ascii_case("else") {
+            let j = after + 1;
+            if j < t.len() {
+                if t[j].starts_with('(') {
+                    let (b, _) = take_paren_block(t, j);
+                    else_toks = Some(b);
+                } else {
+                    else_toks = Some(t[j..].to_vec());
+                }
+            }
+        }
+        let chosen: Option<&Vec<String>> = if cond { Some(&then_toks) } else { else_toks.as_ref() };
+        match chosen {
+            Some(toks) => {
+                if toks.is_empty() {
+                    return (self.errorlevel, String::new());
+                }
+                let cmdline = join_tokens(toks);
+                self.run_line(&cmdline)
+            }
+            None => (self.errorlevel, String::new()),
+        }
     }
 
     fn cmd_for(&mut self, t: &[String], stdin_data: Option<String>) -> (i32, String) {
@@ -857,6 +913,44 @@ impl Interp {
                     }
                 }
                 i += 1;
+            }
+        }
+        if i >= t.len() {
+            return (1, "for 语法错误\r\n".to_string());
+        }
+        let mut f_delims: Option<String> = None;
+        let mut f_token: usize = 1;
+        let mut f_skip: usize = 0;
+        if mode == "f" {
+            if let Some(tok) = t.get(i) {
+                if tok.contains('=') && !tok.starts_with('%') {
+                    let mut cur_key = String::new();
+                    let mut cur_val = String::new();
+                    let mut parts: Vec<String> = Vec::new();
+                    for piece in tok.split_whitespace() {
+                        if piece.contains('=') {
+                            if !cur_key.is_empty() { parts.push(format!("{}={}", cur_key, cur_val)); }
+                            let mut it = piece.splitn(2, '=');
+                            cur_key = it.next().unwrap_or("").to_ascii_lowercase();
+                            cur_val = it.next().unwrap_or("").to_string();
+                        } else if !cur_key.is_empty() {
+                            // 上一个选项的值继续（如 delims=, tokens= 场景不会到这）
+                            cur_val.push_str(piece);
+                        }
+                    }
+                    if !cur_key.is_empty() { parts.push(format!("{}={}", cur_key, cur_val)); }
+                    for part in parts {
+                        let (k, v) = part.splitn(2, '=').collect::<Vec<_>>().split_first().map(|(a, b)| (a.to_string(), b.join("="))).unwrap_or((String::new(), String::new()));
+                        match k.as_str() {
+                            "delims" => f_delims = Some(v.clone()),
+                            "tokens" => f_token = v.split(',').next().unwrap_or("1").split('-').next().unwrap_or("1").parse().unwrap_or(1),
+                            "skip" => f_skip = v.parse().unwrap_or(0),
+                            _ => {}
+                        }
+                    }
+                    let _ = &cur_val;
+                    i += 1;
+                }
             }
         }
         if i >= t.len() {
@@ -930,26 +1024,32 @@ impl Interp {
             }
             "f" => {
                 let c = collector.trim();
-                if let Some(inner) = c.strip_prefix('\'') {
-                    let cmd = inner.trim_end_matches('\'');
-                    let (_, out) = self.exec_segment(cmd, None);
-                    out.lines()
-                        .filter(|l| !l.trim().is_empty())
-                        .map(|l| l.split_whitespace().next().unwrap_or("").to_string())
-                        .collect()
-                } else if let Some(inner) = c.strip_prefix('"') {
-                    let f = inner.trim_end_matches('"');
-                    fs::read_to_string(f)
-                        .map(|s| {
-                            s.lines()
-                                .filter(|l| !l.trim().is_empty())
-                                .map(|l| l.split_whitespace().next().unwrap_or("").to_string())
-                                .collect()
-                        })
-                        .unwrap_or_default()
-                } else {
-                    Vec::new()
+                let mut raw_lines: Vec<String> = Vec::new();
+                if c.starts_with('\'') {
+                    let cmdline = c.trim_matches(|ch: char| ch == '\'');
+                    let (_, out) = self.exec_segment(cmdline, None);
+                    raw_lines = out.trim_end_matches('\n').lines().map(|l| l.trim_end_matches('\r').to_string()).collect();
+                } else if c.starts_with('"') {
+                    let f = c.trim_matches('"');
+                    if let Ok(txt) = fs::read_to_string(win_path(f)) {
+                        raw_lines = txt.lines().map(|l| l.to_string()).collect();
+                    }
                 }
+                if f_skip > 0 {
+                    let n = f_skip.min(raw_lines.len());
+                    raw_lines.drain(0..n);
+                }
+                raw_lines
+                    .into_iter()
+                    .filter(|l| !l.trim().is_empty())
+                    .map(|l| {
+                        let toks: Vec<&str> = match &f_delims {
+                            Some(d) => l.split(|ch: char| d.contains(ch)).filter(|s| !s.is_empty()).collect(),
+                            None => l.split_whitespace().collect(),
+                        };
+                        toks.get(f_token.saturating_sub(1)).copied().unwrap_or("").trim().to_string()
+                    })
+                    .collect()
             }
             "r" | "d" => {
                 let mut v = Vec::new();
@@ -1055,7 +1155,8 @@ impl Interp {
         let content = fs::read(path)
             .map(|b| String::from_utf8_lossy(&b).into_owned())
             .unwrap_or_default();
-        self.lines = content.lines().map(|l| l.to_string()).collect();
+        let raw_lines: Vec<String> = content.lines().map(|l| l.to_string()).collect();
+        self.lines = join_paren_blocks(&raw_lines);
         self.labels.clear();
         for (i, l) in self.lines.iter().enumerate() {
             let t = l.trim_start();
@@ -1334,6 +1435,98 @@ fn split_commands(line: &str) -> Vec<(String, Sep)> {
         i += 1;
     }
     out.push((cur.trim().to_string(), Sep::None));
+    out
+}
+
+/// 从 tokens[start]（以 '(' 开头）取出一对平衡括号内的 token 与之后的索引
+fn take_paren_block(t: &[String], start: usize) -> (Vec<String>, usize) {
+    let mut depth = 0i32;
+    let mut inner: Vec<String> = Vec::new();
+    let mut i = start;
+    while i < t.len() {
+        let cs: Vec<char> = t[i].chars().collect();
+        let mut cur = String::new();
+        let mut k = 0;
+        while k < cs.len() {
+            let c = cs[k];
+            if c == '(' {
+                depth += 1;
+                if depth > 1 {
+                    cur.push(c);
+                }
+                k += 1;
+                continue;
+            }
+            if c == ')' {
+                depth -= 1;
+                if depth == 0 {
+                    if !cur.is_empty() {
+                        inner.push(cur);
+                    }
+                    return (inner, i + 1);
+                }
+                cur.push(c);
+                k += 1;
+                continue;
+            }
+            if depth >= 1 {
+                cur.push(c);
+            }
+            k += 1;
+        }
+        if !cur.is_empty() {
+            inner.push(cur);
+        }
+        i += 1;
+    }
+    (inner, i)
+}
+
+/// 批处理预处理：把跨行的 ( ... ) 块合并成一行（用 & 连接）
+fn join_paren_blocks(src: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut depth = 0i32;
+    for raw in src {
+        let line = raw.trim();
+        let lower = line.to_ascii_lowercase();
+        if depth == 0 && (lower == "rem" || lower.starts_with("rem ") || line.starts_with("::")) {
+            out.push(line.to_string());
+            continue;
+        }
+        let mut inq = false;
+        let mut d = 0i32;
+        for ch in line.chars() {
+            if ch == '"' {
+                inq = !inq;
+                continue;
+            }
+            if inq {
+                continue;
+            }
+            if ch == '(' {
+                d += 1;
+            }
+            if ch == ')' {
+                d -= 1;
+            }
+        }
+        if cur.is_empty() {
+            cur = line.to_string();
+        } else {
+            cur.push_str(" & ");
+            cur.push_str(line);
+        }
+        depth += d;
+        if depth <= 0 {
+            out.push(cur.clone());
+            cur.clear();
+            depth = 0;
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
     out
 }
 
