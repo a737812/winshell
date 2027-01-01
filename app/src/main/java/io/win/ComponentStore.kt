@@ -119,9 +119,9 @@ class ComponentStore(private val prefix: Prefix) {
 
     fun hasBuiltin(c: Comp): Boolean {
         val am = assetManager ?: return false
+        // 直接尝试打开资产文件，比 list("") 在各个 ROM 上更可靠
         return try {
-            val arr = am.list("")
-            arr != null && arr.any { it == c.asset }
+            am.open(c.asset).use { _ -> true }
         } catch (_: Exception) {
             false
         }

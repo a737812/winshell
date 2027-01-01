@@ -362,6 +362,21 @@ class SetupActivity : Activity() {
         statusText.text = "准备安装 ${todo.size} 个内置组件…"
         appendLog("[向导] 开始安装：${todo.size} 个内置组件，${extras.size} 个未内置（将跳过）")
         if (todo.isEmpty()) {
+            if (extras.isNotEmpty()) {
+                // APK 里没有任何内置资产：绝不能假装"安装成功 0 个"
+                appendLog("[错误] 此 APK 未内置组件资产，无法离线安装")
+                statusText.text = "未找到内置组件"
+                failed = 1
+                doneTitle.text = "此安装包未内置组件"
+                doneTitle.setTextColor(cWarn)
+                doneDetail.text = "当前 APK 不包含内置组件资产（wine/fex/dxvk/vkd3d/turnip 均未找到）。\n请安装完整的 Release APK（约 227MB），或在终端执行 component install <组件> 联网安装。"
+                donePanel.visibility = View.VISIBLE
+                installPanel.visibility = View.GONE
+                menuPanel.visibility = View.GONE
+                state = 2
+                enterBtn.requestFocus()
+                return
+            }
             appendLog("[向导] 所有内置组件均已安装，无需重复解压")
             finishInstall()
             return
