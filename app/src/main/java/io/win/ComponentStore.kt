@@ -38,7 +38,7 @@ class ComponentStore(private val prefix: Prefix) {
             "wine-proton-exp-11.0-generic.wcp.tar.gz",
             BASE + "wine-proton-exp-11.0-generic.wcp.tar.gz",
             80,
-            "wine.wcp.tar.gz",
+            "wine.wcp.pkg",
             "wine",
             "wine"
         )
@@ -48,7 +48,7 @@ class ComponentStore(private val prefix: Prefix) {
             "fex-generic-aarch64.wcp.tar.gz",
             BASE + "fex-generic-aarch64.wcp.tar.gz",
             30,
-            "fex.tar.gz",
+            "fex.pkg",
             "fex",
             "libarm64ecfex.dll"
         )
@@ -58,7 +58,7 @@ class ComponentStore(private val prefix: Prefix) {
             "dxvk.tar.gz",
             BASE + "dxvk.tar.gz",
             20,
-            "dxvk.tar.gz",
+            "dxvk.pkg",
             "dxvk",
             "d3d11.dll"
         )
@@ -68,7 +68,7 @@ class ComponentStore(private val prefix: Prefix) {
             "vkd3d.tar.gz",
             BASE + "vkd3d.tar.gz",
             15,
-            "vkd3d.tar.gz",
+            "vkd3d.pkg",
             "vkd3d",
             "d3d12.dll"
         )
@@ -78,7 +78,7 @@ class ComponentStore(private val prefix: Prefix) {
             "turnip.tar.gz",
             BASE + "turnip.tar.gz",
             25,
-            "turnip.tar.gz",
+            "turnip.pkg",
             "turnip",
             "libvulkan_freedreno.so"
         )
@@ -88,7 +88,7 @@ class ComponentStore(private val prefix: Prefix) {
             "xserver.tar.gz",
             BASE + "xserver.tar.gz",
             10,
-            "xserver.tar.gz",
+            "xserver.pkg",
             "xserver",
             "Xvfb"
         )

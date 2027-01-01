@@ -61,7 +61,8 @@ jobs:
           fetch() {
             # fetch <asset-name> <url> <min-bytes> [required]
             local name="$1" url="$2" min="$3" req="${4:-required}"
-            local out="app/src/main/assets/$name"
+            # 不能以 .gz 结尾：AGP 会把 gz 资产自动解压并把名字改成 .tar
+            local out="app/src/main/assets/${name%.gz}.pkg"
             rm -f "$out"
             curl -fL --retry 4 --retry-delay 3 --max-time 600 -o "$out" "$url" || true
             local sz
@@ -102,7 +103,7 @@ jobs:
           for n in assets:
               info = z.getinfo(n)
               print(" ", n, info.file_size)
-          need = ["assets/wine.wcp.tar.gz", "assets/fex.tar.gz", "assets/dxvk.tar.gz", "assets/vkd3d.tar.gz", "assets/turnip.tar.gz"]
+          need = ["assets/wine.wcp.pkg", "assets/fex.pkg", "assets/dxvk.pkg", "assets/vkd3d.pkg", "assets/turnip.pkg"]
           missing = [n for n in need if n not in names]
           if missing:
               print("MISSING:", missing)
