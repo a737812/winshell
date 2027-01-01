@@ -10,12 +10,25 @@ use super::*;
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
+/// 前缀根目录（files/ 目录，下面有 usr/、c/、tmp/、etc/）。
+/// Session 把 PREFIX 设为 files/usr、WINEPREFIX 设为 files；早先直接取 PREFIX 导致
+/// wine_bin() 去找 files/usr/usr/bin/wine —— 装了 wine 也永远"未安装"。
 fn pfx() -> PathBuf {
-    PathBuf::from(
-        env::var("PREFIX")
-            .or_else(|_| env::var("WINSHELL_PREFIX"))
-            .unwrap_or_else(|_| ".".to_string()),
-    )
+    if let Ok(w) = env::var("WINEPREFIX") {
+        if !w.is_empty() {
+            return PathBuf::from(w);
+        }
+    }
+    if let Ok(p) = env::var("PREFIX").or_else(|_| env::var("WINSHELL_PREFIX")) {
+        let pb = PathBuf::from(&p);
+        if pb.file_name().map(|n| n == "usr").unwrap_or(false) {
+            if let Some(parent) = pb.parent() {
+                return parent.to_path_buf();
+            }
+        }
+        return pb;
+    }
+    PathBuf::from(".")
 }
 
 fn etc_file(name: &str) -> PathBuf {
@@ -1021,6 +1034,16 @@ fn run_prefix_bin(bin: &Path, args: &[String]) -> (i32, String) {
     }
     c.env("WINEDLLOVERRIDES", ov);
     c.env("WINEARCH", "win64");
+    // Wine 的 .so 都在 usr/lib：显式给出库搜索路径与 PATH
+    let ulib = pfx().join("usr/lib");
+    if ulib.is_dir() {
+        c.env("LD_LIBRARY_PATH", ulib.display().to_string());
+    }
+    let ubin = pfx().join("usr/bin");
+    if ubin.is_dir() {
+        let cur_path = env::var("PATH").unwrap_or_default();
+        c.env("PATH", format!("{}:{}", ubin.display(), cur_path));
+    }
     // 图形栈：Turnip 安装时会生成 vulkan_icd.json，这里把 ICD 路径交给 Vulkan loader / Wine
     let icd = pfx().join("usr/lib/vulkan_icd.json");
     if icd.is_file() {

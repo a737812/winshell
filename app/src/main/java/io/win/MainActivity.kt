@@ -32,6 +32,7 @@ class MainActivity : Activity() {
     }
 
     private val lineBuf = StringBuilder()
+    private var cursorPos = 0
     private val history = ArrayList<String>()
     private var histIdx = -1
     private var histDraft = ""
@@ -306,7 +307,15 @@ class MainActivity : Activity() {
             return
         }
         val c: ComponentStore.Comp = comp ?: ComponentStore.CATALOG[0]
-        val list: List<ComponentStore.Comp> = if (target.equals("all", true)) ComponentStore.CATALOG else listOf(c)
+        val list: List<ComponentStore.Comp> =
+            if (target.equals("all", true)) ComponentStore.CATALOG.filter { store.hasBuiltin(it) || store.isInstalled(it) }
+            else listOf(c)
+        if (target.equals("all", true)) {
+            val skipped = ComponentStore.CATALOG.filter { !(store.hasBuiltin(it) || store.isInstalled(it)) }
+            if (skipped.isNotEmpty()) {
+                term.feed("跳过未内置的组件: " + skipped.joinToString(" ") { it.key } + "\r\n")
+            }
+        }
         Thread({
             for (x in list) {
                 runOnUiThread { term.feed("开始安装组件: ${x.name}\r\n") }
@@ -399,16 +408,23 @@ class MainActivity : Activity() {
                     if (ch == '\n' || ch == '\r') {
                         this@MainActivity.onEnter()
                     } else if (ch >= ' ') {
-                        lineBuf.append(ch)
+                        if (cursorPos > lineBuf.length) cursorPos = lineBuf.length
+                        lineBuf.insert(cursorPos, ch)
+                        cursorPos++
                         term.feed(ch.toString())
+                        val rest = lineBuf.substring(cursorPos)
+                        if (rest.isNotEmpty()) term.feed(rest + "\b".repeat(rest.length))
                     }
                 }
             }
 
             override fun onBackspace() {
-                if (lineBuf.isNotEmpty()) {
-                    lineBuf.deleteCharAt(lineBuf.length - 1)
-                    term.feed("\b")
+                if (cursorPos > 0 && lineBuf.isNotEmpty()) {
+                    cursorPos--
+                    lineBuf.deleteCharAt(cursorPos)
+                    val rest = lineBuf.substring(cursorPos)
+                    // 退格覆盖：回退一格 → 重写剩余字符 → 抹掉末尾多出的字符 → 光标退回
+                    term.feed("\b" + rest + " " + "\b".repeat(rest.length + 1))
                 }
             }
 
@@ -433,6 +449,18 @@ class MainActivity : Activity() {
                 when (keyCode) {
                     KeyEvent.KEYCODE_DPAD_UP -> historyPrev()
                     KeyEvent.KEYCODE_DPAD_DOWN -> historyNext()
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        if (cursorPos > 0) {
+                            cursorPos--
+                            term.feed("\u001b[D")
+                        }
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        if (cursorPos < lineBuf.length) {
+                            cursorPos++
+                            term.feed("\u001b[C")
+                        }
+                    }
                 }
             }
 
@@ -446,6 +474,7 @@ class MainActivity : Activity() {
         if (!::session.isInitialized) return
         val cmd = lineBuf.toString()
         lineBuf.setLength(0)
+        cursorPos = 0
         if (cmd.isNotBlank()) {
             if (history.isEmpty() || history[history.size - 1] != cmd) {
                 history.add(cmd)
@@ -488,12 +517,14 @@ class MainActivity : Activity() {
 
     private fun clearLine() {
         lineBuf.setLength(0)
+        cursorPos = 0
         term.feed("\r\u001b[K")
     }
 
     private fun replaceLine(s: String) {
         lineBuf.setLength(0)
         lineBuf.append(s)
+        cursorPos = s.length
         term.feed("\r" + s + "\u001b[K")
     }
 

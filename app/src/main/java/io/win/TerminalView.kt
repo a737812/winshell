@@ -163,9 +163,9 @@ class TerminalView(context: Context) : View(context) {
         }
 
         fun backspace() {
+            // 仅移动光标（不截断），覆盖写由 put() 里的 truncate 负责
             if (col > 0) {
                 col--
-                truncate(col)
             }
         }
 
@@ -334,7 +334,7 @@ class TerminalView(context: Context) : View(context) {
             }
             'C' -> {
                 val n = (params.toIntOrNull() ?: 1).coerceIn(0, 500)
-                repeat(n) { cur.put(' ', curColor) }
+                cur.col = minOf(cur.len, cur.col + n)
             }
             'G' -> {
                 val c = ((params.toIntOrNull() ?: 1) - 1).coerceAtLeast(0)
