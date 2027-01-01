@@ -442,7 +442,7 @@ class SetupActivity : Activity() {
         if (failed > 0) parts.append("，$failed 个失败（可在终端执行 component 重试）")
         parts.append("。\n\n")
         parts.append("C: 盘已就绪；Wine / FEX / DXVK / VKD3D / Turnip 已放入 C:\\Windows\\System32 与 usr/bin。\n")
-        parts.append("进入终端后输入 help 查看命令；输入 logo 可再次打印彩色 LOGO。")
+        parts.append("进入终端后输入 help 查看命令；输入 logo 可再次打印 LOGO。")
         doneDetail.text = parts.toString()
         showState(2)
     }

@@ -1141,8 +1141,10 @@ fn r_wine_builtin(cmd: &str, args: &[String]) -> (i32, String) {
 pub(crate) fn run_file(name: &str, args: &[String]) -> Option<(i32, String)> {
     let low = name.to_ascii_lowercase();
     if low.ends_with(".exe") || low.ends_with(".com") || low.ends_with(".scr") {
+        // 文件在本机存在就传映射后的真实路径；否则原样交给 Wine（解析内建 exe / PATH）
         let mapped = win_path(name);
-        let mut a: Vec<String> = vec![mapped];
+        let target = if Path::new(&mapped).is_file() { mapped } else { name.to_string() };
+        let mut a: Vec<String> = vec![target];
         a.extend(args.iter().cloned());
         return Some(r_wine(&a));
     }
@@ -1474,6 +1476,21 @@ pub(crate) fn try_real(cmd: &str, args: &[String], _stdin: Option<&str>) -> Opti
         "winrun" => Some(r_winrun(args)),
         "winepath" => Some(r_winepath(args)),
         "clipboard" => Some(r_getclip()),
+        _ => {
+            // 无扩展名的命令若命中 Wine 内建程序（notepad / regedit / cmd / explorer…）就直接交给 Wine
+            let lowc = cmd.to_ascii_lowercase();
+            if !lowc.contains('.') && !lowc.contains('/') && !lowc.contains('\\') && wine_bin().is_some() {
+                for d in ["aarch64-windows", "i386-windows"] {
+                    let exe = pfx().join("usr/lib/wine").join(d).join(format!("{}.exe", cmd));
+                    if exe.is_file() {
+                        let mut a: Vec<String> = vec![format!("{}.exe", cmd)];
+                        a.extend(args.iter().cloned());
+                        return Some(r_wine(&a));
+                    }
+                }
+            }
+            return None;
+        }
         "net" => Some(r_net(args)),
         "gpu" | "graphics" | "gpuinfo" => Some(r_gpu(args)),
         _ => None,
