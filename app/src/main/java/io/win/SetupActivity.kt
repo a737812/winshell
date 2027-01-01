@@ -77,6 +77,17 @@ class SetupActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        try {
+            buildUi()
+        } catch (t: Throwable) {
+            WinShellApp.report(applicationContext, t)
+            // 引导页起不来也不能卡死在启动阶段：直接进入主界面
+            startActivity(Intent(this, MainActivity::class.java))
+            finish()
+        }
+    }
+
+    private fun buildUi() {
         window.statusBarColor = cBg
         window.navigationBarColor = cBg
 

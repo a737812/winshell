@@ -31,11 +31,16 @@ class WinShellApp : Application() {
                 report(this, err)
             } catch (_: Throwable) {
             }
+            // 错误报告页运行在独立进程（:error），主进程稍等它起来后再退出，
+            // 这样用户看到的是报告页而不是闪退。
             try {
-                prev?.uncaughtException(thread, err)
+                Thread.sleep(900)
             } catch (_: Throwable) {
             }
-            Process.killProcess(Process.myPid())
+            try {
+                Process.killProcess(Process.myPid())
+            } catch (_: Throwable) {
+            }
             Runtime.getRuntime().exit(10)
         }
     }

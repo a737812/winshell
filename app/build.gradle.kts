@@ -11,8 +11,8 @@ android {
         applicationId = "io.win"
         minSdk = 24
         targetSdk = 34
-        versionCode = 21
-        versionName = "0.7.2"
+        versionCode = 22
+        versionName = "0.8.0"
     }
 
     signingConfigs {
@@ -57,5 +57,4 @@ android {
 dependencies {
     // Shizuku：终端里 `shizuku request` / `shizuku <命令>` 的授权与执行通道
     implementation("dev.rikka.shizuku:api:13.1.5")
-    implementation("dev.rikka.shizuku:provider:13.1.5")
 }

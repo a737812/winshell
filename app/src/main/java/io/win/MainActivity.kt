@@ -38,7 +38,15 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        try {
+            onCreateSafe(savedInstanceState)
+        } catch (t: Throwable) {
+            WinShellApp.report(applicationContext, t)
+            finish()
+        }
+    }
 
+    private fun onCreateSafe(savedInstanceState: Bundle?) {
         prefix = Prefix(applicationContext.filesDir)
         prefix.ensure()
 
@@ -101,14 +109,8 @@ class MainActivity : Activity() {
                 }
             }, "wine-install").start()
         }
-        ensureStoragePermission()
         if (!storageReady()) {
             term.feed("\u001b[33m[提示] 尚未授予「所有文件访问权限」，访问 /storage/emulated/0 会失败。输入 perm 授权。\u001b[0m\r\n")
-        }
-        ShizukuBridge.request(this) { ok ->
-            runOnUiThread {
-                if (ok) term.feed("  shizuku: 已授权（api " + ShizukuBridge.version() + "）\r\n")
-            }
         }
         term.requestFocus()
         handleLaunchIntent()
