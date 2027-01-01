@@ -77,6 +77,7 @@ class MainActivity : Activity() {
             prefs.edit().putFloat("font_sp", v).apply()
         }
         term.onTitle = { t -> runOnUiThread { if (t.isNotEmpty()) title = t } }
+        term.onLongPress = { showTermMenu() }
         term.feed(prefix.banner())
 
         session = Session(
@@ -122,6 +123,45 @@ class MainActivity : Activity() {
             val ok = grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }
             term.feed((if (ok) "存储权限已授予\r\n" else "存储权限被拒绝，/storage/emulated/0 将不可访问；输入 perm 重新授权\r\n"))
         }
+    }
+
+    /** 长按终端弹出的快捷菜单：复制 / 粘贴 / 字号 / 清屏 / 权限 / 引导 */
+    private fun showTermMenu() {
+        val items = arrayOf("复制屏幕文本", "粘贴", "字号 +", "字号 -", "重置字号", "清屏", "存储权限", "重新打开引导")
+        android.app.AlertDialog.Builder(this)
+            .setTitle("WinShell")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> {
+                        try {
+                            val cm = getSystemService(android.content.ClipboardManager::class.java)
+                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("winsh", term.allText()))
+                            term.feed("\r\n[已复制屏幕文本到剪贴板]\r\n")
+                        } catch (_: Throwable) {
+                        }
+                    }
+                    1 -> {
+                        val txt = try {
+                            val cm = getSystemService(android.content.ClipboardManager::class.java)
+                            cm?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString() ?: ""
+                        } catch (_: Throwable) {
+                            ""
+                        }
+                        val clean = txt.replace("\r", "").replace("\n", " ")
+                        if (clean.isNotEmpty()) {
+                            lineBuf.append(clean)
+                            term.feed(clean)
+                        }
+                    }
+                    2 -> setZoom(fontSp + 1.5f)
+                    3 -> setZoom(fontSp - 1.5f)
+                    4 -> setZoom(14f)
+                    5 -> term.clearAll()
+                    6 -> ensureStoragePermission()
+                    7 -> startActivity(Intent(this, SetupActivity::class.java))
+                }
+            }
+            .show()
     }
 
     // ---------------- 存储权限 ----------------

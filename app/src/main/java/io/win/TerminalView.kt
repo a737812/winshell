@@ -47,6 +47,34 @@ class TerminalView(context: Context) : View(context) {
     /** OSC 0/2 设置窗口标题时回调 */
     var onTitle: ((String) -> Unit)? = null
 
+    /** 长按终端时回调（用于弹出复制/粘贴/字号菜单） */
+    var onLongPress: (() -> Unit)? = null
+
+    /** 导出当前屏幕 + 回滚区的纯文本 */
+    fun allText(): String {
+        val sb = StringBuilder()
+        for (l in completed) {
+            for (sp in l.spans) sb.append(sp.sb)
+            sb.append('\n')
+        }
+        for (sp in cur.spans) sb.append(sp.sb)
+        return sb.toString()
+    }
+
+    /** 清屏（相当于 cls） */
+    fun clearAll() {
+        completed.clear()
+        cur.clear()
+        scrollOffset = 0
+        invalidate()
+    }
+
+    private val longPressRunnable = Runnable {
+        if (!dragging && !scaleDetector.isInProgress) {
+            onLongPress?.invoke()
+        }
+    }
+
     /** 捏合缩放改变字号时回调（参数为 sp） */
     var onFontChanged: ((Float) -> Unit)? = null
 
@@ -457,7 +485,8 @@ class TerminalView(context: Context) : View(context) {
     override fun onTouchEvent(event: MotionEvent): Boolean {
         scaleDetector.onTouchEvent(event)
         if (event.pointerCount > 1 || scaleDetector.isInProgress) {
-            // 双指捏合缩放：不触发滚动/键盘
+            // 双指捏合缩放：不触发滚动/键盘/长按
+            removeCallbacks(longPressRunnable)
             dragging = true
             downY = event.y
             lastY = event.y
@@ -471,9 +500,11 @@ class TerminalView(context: Context) : View(context) {
                 downY = event.y
                 lastY = event.y
                 dragging = false
+                removeCallbacks(longPressRunnable)
+                postDelayed(longPressRunnable, 550)
             }
             MotionEvent.ACTION_MOVE -> {
-                if (abs(event.y - downY) > 16f) dragging = true
+                if (abs(event.y - downY) > 16f) { dragging = true; removeCallbacks(longPressRunnable) }
                 if (dragging) {
                     val dy = event.y - lastY
                     val step = (dy / lineH).toInt()
@@ -485,6 +516,7 @@ class TerminalView(context: Context) : View(context) {
                 }
             }
             MotionEvent.ACTION_UP -> {
+                removeCallbacks(longPressRunnable)
                 if (!dragging) {
                     requestFocus()
                     showIme()
