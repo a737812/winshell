@@ -1106,10 +1106,34 @@ fn r_wine(args: &[String]) -> (i32, String) {
         None => {
             return (
                 1,
-                format!(
-                    "未安装 Wine 组件（已查找 {}/usr/bin/wine）。请先在引导页或执行 component install wine 安装。\r\n",
-                    pfx().display()
-                ),
+                {
+                    let usr = pfx().join("usr");
+                    let bin = usr.join("bin");
+                    let hint = if !usr.is_dir() {
+                        format!("{} 不存在（组件从未解压）", usr.display())
+                    } else {
+                        match fs::read_dir(&bin) {
+                            Ok(rd) => {
+                                let names: Vec<String> = rd
+                                    .filter_map(|e| e.ok())
+                                    .take(10)
+                                    .map(|e| e.file_name().to_string_lossy().to_string())
+                                    .collect();
+                                if names.is_empty() {
+                                    format!("{} 目录为空", bin.display())
+                                } else {
+                                    format!("{} 中有: {}", bin.display(), names.join(", "))
+                                }
+                            }
+                            Err(_) => format!("{} 不存在", bin.display()),
+                        }
+                    };
+                    format!(
+                        "未安装 Wine 组件（查找 {}/usr/bin/wine）。诊断: {}。请执行 component install wine 安装。\r\n",
+                        pfx().display(),
+                        hint
+                    )
+                },
             )
         }
     };
