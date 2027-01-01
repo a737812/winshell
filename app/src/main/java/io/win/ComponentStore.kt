@@ -209,6 +209,15 @@ class ComponentStore(private val prefix: Prefix) {
                     }
                 }
             }
+            if (c.key == "turnip") {
+                // 生成 Vulkan ICD 描述，Wine 启动时通过 VK_ICD_FILENAMES 指向它
+                val lib = File(prefix.usrDir, "lib/libvulkan_freedreno.so")
+                if (lib.isFile) {
+                    val json = "{\n  \"file_format_version\": \"1.0.0\",\n  \"ICD\": {\n    \"library_path\": \"" +
+                        lib.absolutePath + "\",\n    \"api_version\": \"1.4.0\"\n  }\n}\n"
+                    File(prefix.usrDir, "lib/vulkan_icd.json").writeText(json)
+                }
+            }
             bin.listFiles()?.forEach { it.setExecutable(true, false) }
         } catch (_: Exception) {
         }

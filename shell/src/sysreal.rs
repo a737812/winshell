@@ -1021,6 +1021,18 @@ fn run_prefix_bin(bin: &Path, args: &[String]) -> (i32, String) {
     }
     c.env("WINEDLLOVERRIDES", ov);
     c.env("WINEARCH", "win64");
+    // 图形栈：Turnip 安装时会生成 vulkan_icd.json，这里把 ICD 路径交给 Vulkan loader / Wine
+    let icd = pfx().join("usr/lib/vulkan_icd.json");
+    if icd.is_file() {
+        let p = icd.display().to_string();
+        c.env("VK_ICD_FILENAMES", &p);
+        c.env("VK_DRIVER_FILES", &p);
+    }
+    // FEX（x64/ARM64EC 转译）DLL 与 wine 同在 usr/bin，显式放进搜索路径
+    let fexdir = pfx().join("usr/bin");
+    if fexdir.join("libarm64ecfex.dll").is_file() {
+        c.env("WINSHELL_FEX_DIR", fexdir.display().to_string());
+    }
     let ws = pfx().join("usr/bin/wineserver");
     if ws.is_file() {
         c.env("WINESERVER", ws.display().to_string());
@@ -1154,6 +1166,200 @@ fn r_getclip() -> (i32, String) {
     }
 }
 
+// ---------------------------------------------------------------- net / gpu
+
+fn r_net(args: &[String]) -> (i32, String) {
+    let sub = args.first().map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+    let rest: Vec<String> = args.iter().skip(1).cloned().collect();
+    let mut lines = load_lines("services.txt");
+    if lines.is_empty() {
+        let _ = r_sc(&["query".to_string()]);
+        lines = load_lines("services.txt");
+    }
+    let idx_of = |lines: &Vec<String>, name: &str| -> Option<usize> {
+        lines.iter().position(|l| {
+            let f = svc_fields(l);
+            f.first().map(|x| x.eq_ignore_ascii_case(name)).unwrap_or(false)
+        })
+    };
+    match sub.as_str() {
+        "" | "help" | "/?" => (
+            0,
+            "net 命令用法：\r\n  net start [服务]      启动服务或列出已启动服务\r\n  net stop  <服务>      停止服务\r\n  net user  [用户]      查看用户\r\n  net view              查看网络计算机\r\n  net share             查看共享资源\r\n  net use               查看网络连接\r\n  net session           查看会话\r\n  net localgroup        查看本地组\r\n"
+                .to_string(),
+        ),
+        "start" => {
+            if rest.is_empty() {
+                let mut out = String::from("已经启动以下服务:\r\n\r\n");
+                for l in &lines {
+                    let f = svc_fields(l);
+                    if f.len() >= 2 && f[1] == "4" {
+                        out.push_str(&format!("{}\r\n", f[0]));
+                    }
+                }
+                out.push_str("\r\n命令成功完成。\r\n");
+                return (0, out);
+            }
+            let mut out = String::new();
+            for name in &rest {
+                match idx_of(&lines, name) {
+                    Some(i) => {
+                        let mut f = svc_fields(&lines[i]);
+                        while f.len() < 3 {
+                            f.push(String::new());
+                        }
+                        if f[1] == "4" {
+                            out.push_str(&format!("请求的服务已经启动。\r\n\r\n请键入 NET HELPMSG 2182 以获得更多的帮助。\r\n"));
+                        } else {
+                            f[1] = "4".to_string();
+                            lines[i] = f.join("|");
+                            out.push_str(&format!("服务正在启动 .\r\n服务已经启动成功。\r\n\r\n{} 服务已经启动成功。\r\n", f[0]));
+                        }
+                    }
+                    None => {
+                        out.push_str(&format!("服务名无效。\r\n\r\n请键入 NET HELPMSG 2185 以获得更多的帮助。\r\n"));
+                    }
+                }
+            }
+            save_lines("services.txt", &lines);
+            (0, out)
+        }
+        "stop" => {
+            if rest.is_empty() {
+                return (2, "未指定要停止的服务。\r\n用法: net stop <服务名>\r\n".to_string());
+            }
+            let mut out = String::new();
+            for name in &rest {
+                match idx_of(&lines, name) {
+                    Some(i) => {
+                        let mut f = svc_fields(&lines[i]);
+                        while f.len() < 3 {
+                            f.push(String::new());
+                        }
+                        if f[1] != "4" {
+                            out.push_str("服务尚未启动。\r\n\r\n请键入 NET HELPMSG 2181 以获得更多的帮助。\r\n");
+                        } else {
+                            f[1] = "1".to_string();
+                            lines[i] = f.join("|");
+                            out.push_str(&format!("服务正在停止.\r\n服务已成功停止。\r\n\r\n{} 服务已经停止。\r\n", f[0]));
+                        }
+                    }
+                    None => {
+                        out.push_str("服务名无效。\r\n\r\n请键入 NET HELPMSG 2185 以获得更多的帮助。\r\n");
+                    }
+                }
+            }
+            save_lines("services.txt", &lines);
+            (0, out)
+        }
+        "user" => {
+            let user = env::var("USERNAME").unwrap_or_else(|_| "administrator".to_string());
+            if rest.is_empty() {
+                let mut out = String::from("\\\r\n-------------------------------------------------------------------------------\r\n");
+                out.push_str(&format!("{:<22}WinShell 本地账户\r\n", user));
+                out.push_str("-------------------------------------------------------------------------------\r\n命令成功完成。\r\n");
+                (0, out)
+            } else {
+                let n = &rest[0];
+                if n.eq_ignore_ascii_case(&user) {
+                    (
+                        0,
+                        format!(
+                            "用户名                                   {}\r\n全名                                       {}\r\n帐户启用                                 Yes\r\n帐户到期                                 从不\r\n\r\n上次登录                                 2027/1/1\r\n本地组成员                               *Administrators\r\n命令成功完成。\r\n",
+                            user, user
+                        ),
+                    )
+                } else {
+                    (2, format!("找不到用户名。\r\n\r\n详细信息，请键入 NET HELPMSG 2221。\r\n"))
+                }
+            }
+        }
+        "view" => (
+            0,
+            "\\\r\n服务器名           备注\r\n-------------------------------------------------------------------------------\r\n\\\\WINSHELL             WinShell 本机\r\nThe command completed successfully.\r\n"
+                .to_string(),
+        ),
+        "share" => {
+            let c = env::var("WINSHELL_DRIVE_C").unwrap_or_else(|_| "C:\\".to_string());
+            let d = env::var("WINSHELL_DRIVE_D").unwrap_or_else(|_| "D:\\".to_string());
+            (
+                0,
+                format!(
+                    "共享名        资源                            备注\r\n-------------------------------------------------------------------------------\r\nC$            {:<30} 默认共享\r\nD$            {:<30} 默认共享\r\nIPC$                                          远程 IPC\r\n命令成功完成。\r\n",
+                    c, d
+                ),
+            )
+        }
+        "use" => (0, "会记录新的网络连接。\r\n命令成功完成。\r\n".to_string()),
+        "session" => (
+            0,
+            "\\\r\nWindows 用户:\\r\n-------------------------------------------------------------------------------\r\n    [\\WINSHELL] administrator\r\n命令成功完成。\r\n"
+                .to_string(),
+        ),
+        "localgroup" => {
+            if rest.is_empty() {
+                (
+                    0,
+                    "别名     ------------------------------------------------------------------ *Administrators\r\n别名     ------------------------------------------------------------------ *Backup Operators\r\n别名     ------------------------------------------------------------------ *Users\r\n命令成功完成。\r\n"
+                        .to_string(),
+                )
+            } else {
+                (
+                    0,
+                    "别名     Administrators\r\n注释     管理员对计算机/域有不受限制的完全访问权\r\n\r\n成员\r\n-------------------------------------------------------------------------------\r\nadministrator\r\n命令成功完成。\r\n".to_string(),
+                )
+            }
+        }
+        "accounts" => (0, "此 Windows 工作站最多可以有 10 个用户帐户。\r\n".to_string()),
+        other => (2, format!("net {} 在此版本中不受支持。输入 net help 查看可用命令。\r\n", other)),
+    }
+}
+
+fn r_gpu(_args: &[String]) -> (i32, String) {
+    let mut out = String::new();
+    out.push_str("GPU / 图形栈状态\r\n================\r\n");
+    let mut model = read_trim("/sys/class/kgsl/kgsl-3d0/gpu_model");
+    if model.is_empty() {
+        model = read_trim("/proc/gpuinfo");
+    }
+    if model.is_empty() {
+        model = "未知（无 kgsl 节点）".to_string();
+    }
+    out.push_str(&format!("GPU: {}\r\n", model.lines().next().unwrap_or("未知")));
+
+    let lib = pfx().join("usr/lib/libvulkan_freedreno.so");
+    let icd = pfx().join("usr/lib/vulkan_icd.json");
+    if lib.is_file() && !icd.is_file() {
+        let json = format!(
+            "{{\n  \"file_format_version\": \"1.0.0\",\n  \"ICD\": {{\n    \"library_path\": \"{}\",\n    \"api_version\": \"1.4.0\"\n  }}\n}}\n",
+            lib.display()
+        );
+        let _ = fs::create_dir_all(pfx().join("usr/lib"));
+        let _ = fs::write(&icd, json);
+    }
+
+    let sys32 = pfx().join("c").join("Windows").join("System32");
+    let checks: Vec<(&str, PathBuf)> = vec![
+        ("Wine", pfx().join("usr/bin/wine")),
+        ("FEX (ARM64EC)", pfx().join("usr/bin/libarm64ecfex.dll")),
+        ("DXVK (d3d11.dll)", sys32.join("d3d11.dll")),
+        ("DXVK (dxgi.dll)", sys32.join("dxgi.dll")),
+        ("VKD3D-Proton (d3d12.dll)", sys32.join("d3d12.dll")),
+        ("Turnip (libvulkan_freedreno.so)", lib.clone()),
+        ("Turnip ICD 描述", icd.clone()),
+    ];
+    for (name, p) in &checks {
+        out.push_str(&format!("  [{}] {}\r\n", if p.is_file() { "OK" } else { "--" }, name));
+    }
+    if lib.is_file() {
+        out.push_str("Turnip 已安装（ICD 模式，供 libadrenotools 加载）\r\n");
+    } else {
+        out.push_str("Turnip 未安装：运行 component install turnip\r\n");
+    }
+    out.push_str("环境变量：VK_ICD_FILENAMES / VK_DRIVER_FILES 在启动 Wine 时自动指向 vulkan_icd.json\r\n");
+    (0, out)
+}
+
 // ---------------------------------------------------------------- 入口
 
 pub(crate) fn try_real(cmd: &str, args: &[String], _stdin: Option<&str>) -> Option<(i32, String)> {
@@ -1181,6 +1387,8 @@ pub(crate) fn try_real(cmd: &str, args: &[String], _stdin: Option<&str>) -> Opti
         "winrun" => Some(r_winrun(args)),
         "winepath" => Some(r_winepath(args)),
         "clipboard" => Some(r_getclip()),
+        "net" => Some(r_net(args)),
+        "gpu" | "graphics" | "gpuinfo" => Some(r_gpu(args)),
         _ => None,
     }
 }
