@@ -107,12 +107,13 @@ class MainActivity : Activity() {
 
     /** 长按终端弹出的快捷菜单：复制 / 粘贴 / 字号 / 清屏 / 权限 / 引导 */
     private fun showTermMenu() {
-        val items = arrayOf("复制屏幕文本", "粘贴", "字号 +", "字号 -", "重置字号", "清屏", "存储权限", "重新打开引导")
+        val items = arrayOf("选择文本（框选复制）", "复制屏幕文本", "粘贴", "字号 +", "字号 -", "重置字号", "清屏", "存储权限", "重新打开引导")
         android.app.AlertDialog.Builder(this)
             .setTitle("WinShell")
             .setItems(items) { _, which ->
                 when (which) {
-                    0 -> {
+                    0 -> showSelectTextDialog()
+                    1 -> {
                         try {
                             val cm = getSystemService(android.content.ClipboardManager::class.java)
                             cm?.setPrimaryClip(android.content.ClipData.newPlainText("winsh", term.allText()))
@@ -120,7 +121,7 @@ class MainActivity : Activity() {
                         } catch (_: Throwable) {
                         }
                     }
-                    1 -> {
+                    2 -> {
                         val txt = try {
                             val cm = getSystemService(android.content.ClipboardManager::class.java)
                             cm?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString() ?: ""
@@ -133,14 +134,47 @@ class MainActivity : Activity() {
                             term.feed(clean)
                         }
                     }
-                    2 -> setZoom(fontSp + 1.5f)
-                    3 -> setZoom(fontSp - 1.5f)
-                    4 -> setZoom(14f)
-                    5 -> term.clearAll()
-                    6 -> ensureStoragePermission()
-                    7 -> startActivity(Intent(this, SetupActivity::class.java))
+                    3 -> setZoom(fontSp + 1.5f)
+                    4 -> setZoom(fontSp - 1.5f)
+                    5 -> setZoom(14f)
+                    6 -> term.clearAll()
+                    7 -> ensureStoragePermission()
+                    8 -> startActivity(Intent(this, SetupActivity::class.java))
                 }
             }
+            .show()
+    }
+
+    /** 框选文本对话框：可拖动光标/长按选框选取，选中后可复制 */
+    private fun showSelectTextDialog() {
+        val ed = android.widget.EditText(this).apply {
+            setText(term.allText())
+            setTextIsSelectable(true)
+            isFocusable = true
+            isFocusableInTouchMode = true
+            typeface = android.graphics.Typeface.MONOSPACE
+            textSize = 12.5f
+            setPadding(24, 24, 24, 24)
+            setBackgroundColor(android.graphics.Color.parseColor("#0B1424"))
+            setTextColor(android.graphics.Color.parseColor("#E6F1F7"))
+        }
+        val scroll = android.widget.ScrollView(this).apply { addView(ed) }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("框选复制（长按文字调出选择手柄）")
+            .setView(scroll)
+            .setPositiveButton("复制选中") { _, _ ->
+                val sel = ed.selectionStart
+                val selEnd = ed.selectionEnd
+                val all = ed.text.toString()
+                val txt = if (sel >= 0 && selEnd > sel) all.substring(minOf(sel, selEnd), maxOf(sel, selEnd)) else all
+                try {
+                    val cm = getSystemService(android.content.ClipboardManager::class.java)
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("winsh", txt))
+                    term.feed("\r\n[已复制 ${txt.length} 个字符]\r\n")
+                } catch (_: Throwable) {
+                }
+            }
+            .setNegativeButton("关闭", null)
             .show()
     }
 
