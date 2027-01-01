@@ -408,7 +408,11 @@ impl Interp {
                 }
             }
             "call" => Some(self.b_call(args)),
-            "title" => Some((0, String::new())),
+            "title" => {
+                // 真正的 title 命令：用 OSC 2 设置终端标题栏
+                let t = if args.is_empty() { "WinShell".to_string() } else { args.join(" ") };
+                Some((0, format!("\u{1b}]2;{}\u{7}", t)))
+            }
             "pause" => Some((0, "请按任意键继续. . .\r\n".to_string())),
             _ => {
                 if let Some(r) = self.try_drive_switch(cmd) {

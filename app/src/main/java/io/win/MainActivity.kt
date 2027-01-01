@@ -417,7 +417,12 @@ class MainActivity : Activity() {
             }
 
             override fun onTab() {
-                // Tab 补全后续接 winsh 命令表
+                // 基于历史记录的 Tab 补全：用最近一条以当前前缀开头的历史命令补全
+                val prefix = lineBuf.toString()
+                if (prefix.isEmpty()) return
+                val low = prefix.lowercase()
+                val hit = history.lastOrNull { it.length > prefix.length && it.lowercase().startsWith(low) }
+                if (hit != null) replaceLine(hit)
             }
 
             override fun onEscape() {
