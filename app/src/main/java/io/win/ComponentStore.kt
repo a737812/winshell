@@ -104,6 +104,8 @@ class ComponentStore(private val prefix: Prefix) {
     fun isWineInstalled(): Boolean = File(prefix.usrDir, "bin/wine").exists()
 
     fun isInstalled(c: Comp): Boolean {
+        // 安装完成标记优先（最可靠），其次按关键文件路径探测
+        if (File(prefix.usrDir, ".installed/" + c.key).exists()) return true
         if (File(prefix.usrDir, "bin/" + c.bin).exists()) return true
         if (File(prefix.usrDir, "bin/" + c.key).exists()) return true
         if (File(prefix.driveC, "Windows/System32/" + c.bin).exists()) return true
@@ -125,7 +127,12 @@ class ComponentStore(private val prefix: Prefix) {
         }
     }
 
-    fun install(c: Comp, log: (String) -> Unit) {
+    /**
+     * 安装组件。
+     * allowDownload=false 时只允许使用 APK 内置资产，绝不联网下载（避免后台偷偷下载）；
+     * 只有用户显式执行 `component install <组件>` 时才传 true。
+     */
+    fun install(c: Comp, log: (String) -> Unit, allowDownload: Boolean = false) {
         prefix.ensure()
         val dest = prefix.usrDir
         if (hasBuiltin(c)) {
@@ -135,6 +142,9 @@ class ComponentStore(private val prefix: Prefix) {
             }
             finish(c, log)
             return
+        }
+        if (!allowDownload) {
+            throw IOException("${c.name} 未内置在 APK 中，已取消自动下载；需要时请输入 component install ${c.key}")
         }
         val cache = File(prefix.tmpDir, "components").apply { mkdirs() }
         val tgz = File(cache, c.fileName)
@@ -219,6 +229,12 @@ class ComponentStore(private val prefix: Prefix) {
                 }
             }
             bin.listFiles()?.forEach { it.setExecutable(true, false) }
+        } catch (_: Exception) {
+        }
+        try {
+            val mark = File(prefix.usrDir, ".installed/" + c.key)
+            mark.parentFile?.mkdirs()
+            mark.writeText("installed at " + System.currentTimeMillis())
         } catch (_: Exception) {
         }
         log("  ${c.type} installed: ${bin.absolutePath}/${c.bin}\r\n")

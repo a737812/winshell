@@ -88,28 +88,8 @@ class MainActivity : Activity() {
         )
         session.start()
         term.feed("  shell  : " + session.shellLabel + "\r\n\r\n")
-        val store = ComponentStore(prefix)
-        store.bindAssets(applicationContext.assets)
+        // 不再在启动时自动安装/自动下载任何组件：只能通过引导页或 `component install` 显式安装
         startClipSync()
-        if (!store.isWineInstalled()) {
-            Thread({
-                try {
-                    store.install(ComponentStore.WINE) { m -> runOnUiThread { term.feed(m) } }
-                } catch (t: Throwable) {
-                    val why = buildString {
-                        append(t.javaClass.simpleName)
-                        if (t.message != null) append(": ").append(t.message)
-                        var c = t.cause
-                        while (c != null) {
-                            append(" <- ").append(c.javaClass.simpleName)
-                            if (c.message != null) append(": ").append(c.message)
-                            c = c.cause
-                        }
-                    }
-                    runOnUiThread { term.feed("[wine install failed: $why]\r\n") }
-                }
-            }, "wine-install").start()
-        }
         if (!storageReady()) {
             term.feed("\u001b[33m[提示] 尚未授予「所有文件访问权限」，访问 /storage/emulated/0 会失败。输入 perm 授权。\u001b[0m\r\n")
         }
@@ -297,7 +277,7 @@ class MainActivity : Activity() {
             for (x in list) {
                 runOnUiThread { term.feed("开始安装组件: ${x.name}\r\n") }
                 try {
-                    store.install(x) { m -> runOnUiThread { term.feed(m) } }
+                    store.install(x, { m -> runOnUiThread { term.feed(m) } }, allowDownload = true)
                 } catch (t: Throwable) {
                     runOnUiThread { term.feed("[组件安装失败] ${x.key}: ${t.javaClass.simpleName}: ${t.message}\r\n") }
                 }
