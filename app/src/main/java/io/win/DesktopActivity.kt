@@ -27,8 +27,18 @@ class DesktopActivity : Activity() {
         super.onCreate(savedInstanceState)
         try {
             val dm = resources.displayMetrics
-            val w = maxOf(640, minOf(1920, dm.widthPixels))
-            val h = maxOf(480, minOf(1080, dm.heightPixels))
+            var w = maxOf(640, minOf(1920, dm.widthPixels))
+            var h = maxOf(480, minOf(1080, dm.heightPixels))
+            val geo = intent?.getStringExtra("geometry")
+            if (!geo.isNullOrBlank()) {
+                val parts = geo.lowercase().split("x")
+                val gw = parts.getOrNull(0)?.toIntOrNull()
+                val gh = parts.getOrNull(1)?.toIntOrNull()
+                if (gw != null && gh != null && gw >= 320 && gh >= 240 && gw <= 4096 && gh <= 4096) {
+                    w = gw
+                    h = gh
+                }
+            }
             val xs = XServer(ScreenInfo(w, h))
             xServer = xs
             val v = XServerView(this, xs)

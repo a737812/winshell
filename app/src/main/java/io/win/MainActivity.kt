@@ -483,9 +483,12 @@ class MainActivity : Activity() {
         }
         histIdx = -1
         val lowCmd = cmd.trim().lowercase()
-        if (lowCmd == "desktop" || lowCmd == "x11" || lowCmd == "xserver") {
-            term.feed("\r\n[启动 X11 桌面：DISPLAY=:0（XServer 监听 @/tmp/.X11-unix/X0）]\r\n")
-            startActivity(Intent(this, DesktopActivity::class.java))
+        if (lowCmd == "desktop" || lowCmd.startsWith("desktop ") || lowCmd == "x11" || lowCmd == "xserver") {
+            val arg = cmd.trim().split(Regex("\\s+")).drop(1).joinToString(" ")
+            term.feed("\r\n[启动 X11 桌面：DISPLAY=:0" + (if (arg.isNotEmpty()) " 分辨率=$arg" else "") + "]\r\n")
+            val di = Intent(this, DesktopActivity::class.java)
+            if (arg.isNotEmpty()) di.putExtra("geometry", arg)
+            startActivity(di)
             return
         }
         if (lowCmd == "wizard" || lowCmd == "setup") {
