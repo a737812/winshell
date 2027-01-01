@@ -1034,16 +1034,36 @@ fn run_prefix_bin(bin: &Path, args: &[String]) -> (i32, String) {
     }
     c.env("WINEDLLOVERRIDES", ov);
     c.env("WINEARCH", "win64");
-    // Wine 的 .so 都在 usr/lib：显式给出库搜索路径与 PATH
-    let ulib = pfx().join("usr/lib");
-    if ulib.is_dir() {
-        c.env("LD_LIBRARY_PATH", ulib.display().to_string());
+    // 按 Vessel WineLaunch 的启动环境：WINEDLLPATH / WINENLSDIR / LD_LIBRARY_PATH /
+    // HOME / TMPDIR / XDG_RUNTIME_DIR / GStreamer 三个变量，缺一个 Wine 都起不来
+    let wine_root = pfx().join("usr");
+    let wlib = wine_root.join("lib");
+    let dllpath = wlib.join("wine");
+    let unixlib = dllpath.join("aarch64-unix");
+    let nls = wine_root.join("share/wine/nls");
+    let gst = wlib.join("gstreamer-1.0");
+    let scratch = pfx().join("tmp");
+    let home = pfx().join("home");
+    let _ = fs::create_dir_all(&scratch);
+    let _ = fs::create_dir_all(&home);
+    c.env("WINEDLLPATH", dllpath.display().to_string());
+    c.env("WINENLSDIR", nls.display().to_string());
+    let mut ld: Vec<String> = vec![wlib.display().to_string(), unixlib.display().to_string()];
+    if let Ok(nl) = env::var("WINSHELL_NATIVE_LIB") {
+        if !nl.is_empty() {
+            ld.push(nl);
+        }
     }
-    let ubin = pfx().join("usr/bin");
-    if ubin.is_dir() {
-        let cur_path = env::var("PATH").unwrap_or_default();
-        c.env("PATH", format!("{}:{}", ubin.display(), cur_path));
-    }
+    let driverdir = wine_root.join("lib");
+    ld.push(driverdir.display().to_string());
+    c.env("LD_LIBRARY_PATH", ld.join(":"));
+    c.env("PATH", format!("{}:/system/bin:/system/xbin", wine_root.join("bin").display()));
+    c.env("HOME", home.display().to_string());
+    c.env("TMPDIR", scratch.display().to_string());
+    c.env("XDG_RUNTIME_DIR", scratch.display().to_string());
+    c.env("GST_PLUGIN_SYSTEM_PATH", gst.display().to_string());
+    c.env("WINE_GST_REGISTRY_DIR", scratch.join("gst").display().to_string());
+    c.env("GST_REGISTRY_FORK", "no");
     // 图形栈：Turnip 安装时会生成 vulkan_icd.json，这里把 ICD 路径交给 Vulkan loader / Wine
     let icd = pfx().join("usr/lib/vulkan_icd.json");
     if icd.is_file() {
@@ -1091,6 +1111,18 @@ fn r_wine(args: &[String]) -> (i32, String) {
     };
     if args.is_empty() {
         return (0, "Usage: wine [--version] <program.exe> [args...]\r\n".to_string());
+    }
+    // 首次运行：前缀里还没有 system.reg 时先跑 wineboot -u 初始化 C: 盘
+    if !pfx().join("system.reg").is_file() && !args.iter().any(|a| a == "--version" || a == "--help") {
+        let wboot = pfx().join("usr/bin/wineboot");
+        let (bc, bout) = if wboot.is_file() {
+            run_prefix_bin(&wboot, &["-u".to_string()])
+        } else {
+            run_prefix_bin(&wb, &["wineboot".to_string(), "-u".to_string()])
+        };
+        if bc != 0 {
+            return (bc, format!("wineboot 初始化失败 (exit {}):\r\n{}", bc, bout));
+        }
     }
     run_prefix_bin(&wb, args)
 }
