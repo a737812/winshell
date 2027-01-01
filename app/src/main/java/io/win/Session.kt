@@ -46,6 +46,7 @@ class Session(
         env["WINSHELL_NATIVE_LIB"] = nativeLibDir.absolutePath
         env["WINSHELL_PREFIX_BIN"] = prefix.binDir.absolutePath
         env["EXTERNAL_STORAGE"] = "/storage/emulated/0"
+        env["DISPLAY"] = ":0"
         env["WINSHELL_SHIZUKU"] = if (ShizukuBridge.hasPermission()) "1" else "0"
         return try {
             val p = pb.start()

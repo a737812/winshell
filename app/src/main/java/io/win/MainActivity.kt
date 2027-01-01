@@ -483,6 +483,11 @@ class MainActivity : Activity() {
         }
         histIdx = -1
         val lowCmd = cmd.trim().lowercase()
+        if (lowCmd == "desktop" || lowCmd == "x11" || lowCmd == "xserver") {
+            term.feed("\r\n[启动 X11 桌面：DISPLAY=:0（XServer 监听 @/tmp/.X11-unix/X0）]\r\n")
+            startActivity(Intent(this, DesktopActivity::class.java))
+            return
+        }
         if (lowCmd == "wizard" || lowCmd == "setup") {
             term.feed("\r\n")
             startActivity(Intent(this, SetupActivity::class.java))

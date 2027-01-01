@@ -35,6 +35,12 @@
         </activity>
 
         <activity
+            android:name=".DesktopActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode"
+            android:exported="false"
+            android:label="WinShell 桌面" />
+
+        <activity
             android:name=".SetupActivity"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode"
             android:exported="false"
