@@ -11,8 +11,8 @@ android {
         applicationId = "io.win"
         minSdk = 24
         targetSdk = 34
-        versionCode = 27
-        versionName = "0.8.5"
+        versionCode = 28
+        versionName = "0.8.6"
     }
 
     signingConfigs {
@@ -32,6 +32,12 @@ android {
 
     androidResources {
         noCompress += listOf("gz", "tgz", "wcp")
+    }
+
+    sourceSets {
+        getByName("main") {
+            assets.srcDirs("src/main/assets")
+        }
     }
 
     buildTypes {
