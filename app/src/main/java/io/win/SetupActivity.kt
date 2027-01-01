@@ -469,6 +469,12 @@ class SetupActivity : Activity() {
     }
 
     private fun appendLog(m: String) {
+        // 安装线程会直接调用这里：非主线程一律转投到 UI 线程，否则
+        // TextView.setText 抛 CalledFromWrongThreadException
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            runOnUiThread { appendLog(m) }
+            return
+        }
         val clean = m.replace("\r", "")
         if (clean.isEmpty()) return
         for (p in clean.split("\n")) {
