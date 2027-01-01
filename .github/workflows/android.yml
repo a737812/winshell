@@ -73,7 +73,7 @@ jobs:
             # fetch <asset-name> <url> <min-bytes> [required]
             local name="$1" url="$2" min="$3" req="${4:-required}"
             # 不能以 .gz 结尾：AGP 会把 gz 资产自动解压并把名字改成 .tar
-            local out="app/src/main/assets/${name%.gz}.pkg"
+            local out="app/src/main/assets/$name"
             rm -f "$out"
             curl -fL --retry 4 --retry-delay 3 --max-time 600 -o "$out" "$url" || true
             local sz
@@ -85,12 +85,12 @@ jobs:
               echo "::notice::optional asset $name not available yet"
             fi
           }
-          fetch wine.wcp.tar.gz   "$base/wine-proton-exp-11.0-generic.wcp.tar.gz" 50000000 required
-          fetch fex.tar.gz        "$base/fex-generic-aarch64.wcp.tar.gz" 1000000 required
-          fetch dxvk.tar.gz       "$base/dxvk.tar.gz" 5000000 required
-          fetch vkd3d.tar.gz      "$base/vkd3d.tar.gz" 1000000 required
-          fetch turnip.tar.gz     "$base/turnip.tar.gz" 1000000 optional
-          fetch xserver.tar.gz    "$base/xserver.tar.gz" 200000 optional
+          fetch wine.wcp.pkg      "$base/wine-proton-exp-11.0-generic.wcp.tar.gz" 50000000 required
+          fetch fex.pkg           "$base/fex-generic-aarch64.wcp.tar.gz" 1000000 required
+          fetch dxvk.pkg          "$base/dxvk.tar.gz" 5000000 required
+          fetch vkd3d.pkg         "$base/vkd3d.tar.gz" 1000000 required
+          fetch turnip.pkg        "$base/turnip.tar.gz" 1000000 optional
+          fetch xserver.pkg       "$base/xserver.tar.gz" 200000 optional
           ls -la app/src/main/assets
       - name: Set up Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
