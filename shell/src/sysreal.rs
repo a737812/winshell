@@ -1000,12 +1000,13 @@ fn r_driverquery() -> (i32, String) {
 // ---------------------------------------------------------------- Wine 启动链路
 
 fn wine_bin() -> Option<PathBuf> {
-    let p = pfx().join("usr/bin/wine");
-    if p.is_file() {
-        Some(p)
-    } else {
-        None
+    for cand in ["usr/bin/wine", "usr/bin/wine64", "usr/bin/wine.bin"] {
+        let p = pfx().join(cand);
+        if p.is_file() {
+            return Some(p);
+        }
     }
+    None
 }
 
 fn linker() -> String {
@@ -1105,7 +1106,10 @@ fn r_wine(args: &[String]) -> (i32, String) {
         None => {
             return (
                 1,
-                "未安装 Wine 组件：请先打开 WinShell 主程序完成初始化（或执行 component install wine）。\r\n".to_string(),
+                format!(
+                    "未安装 Wine 组件（已查找 {}/usr/bin/wine）。请先在引导页或执行 component install wine 安装。\r\n",
+                    pfx().display()
+                ),
             )
         }
     };

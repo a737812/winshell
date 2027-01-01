@@ -224,9 +224,9 @@ class SetupActivity : Activity() {
         })
         menuPanel.addView(compCard)
 
-        installBtn = button("一键安装全部内置组件（推荐）", true) { startInstall() }
-        skipBtn = button("仅安装基础 Shell（跳过 Wine）", false) { skipInstall() }
-        laterBtn = button("稍后再说（下次启动再询问）", false) { finishLater() }
+        installBtn = button("一键安装全部内置组件", true) { startInstall() }
+        skipBtn = button("仅安装基础 Shell", false) { skipInstall() }
+        laterBtn = button("稍后再说", false) { finishLater() }
         menuPanel.addView(installBtn)
         menuPanel.addView(skipBtn)
         menuPanel.addView(laterBtn)
@@ -324,7 +324,7 @@ class SetupActivity : Activity() {
         }
         card.addView(doneDetail)
         donePanel.addView(card)
-        enterBtn = button("进入 WinShell（显示彩色 LOGO）", true) { finishWithLogo() }
+        enterBtn = button("进入 WinShell", true) { finishWithLogo() }
         donePanel.addView(enterBtn)
         root.addView(donePanel)
     }
