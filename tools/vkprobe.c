@@ -66,6 +66,7 @@ int main(int argc, char **argv) {
     PFN_vkEnumeratePhysicalDevices pEnum = (PFN_vkEnumeratePhysicalDevices)dlsym(lib, "vkEnumeratePhysicalDevices");
     PFN_vkGetPhysicalDeviceProperties pProps = (PFN_vkGetPhysicalDeviceProperties)dlsym(lib, "vkGetPhysicalDeviceProperties");
     PFN_vkEnumerateDeviceExtensionProperties pExts = (PFN_vkEnumerateDeviceExtensionProperties)dlsym(lib, "vkEnumerateDeviceExtensionProperties");
+    PFN_vkGetPhysicalDeviceProperties2 pProps2 = (PFN_vkGetPhysicalDeviceProperties2)dlsym(lib, "vkGetPhysicalDeviceProperties2");
     if (!pCreateInstance || !pDestroyInstance || !pEnum || !pProps || !pExts) {
         printf("libvulkan.so: 缺少基础入口 (create=%p enum=%p props=%p exts=%p)\n",
                (void *)pCreateInstance, (void *)pEnum, (void *)pProps, (void *)pExts);
@@ -109,6 +110,22 @@ int main(int argc, char **argv) {
         VkPhysicalDeviceProperties p;
         memset(&p, 0, sizeof(p));
         pProps(devs[i], &p);
+        uint32_t driverID = 0xFFFFFFFFu;
+        char driverName[64];
+        memset(driverName, 0, sizeof(driverName));
+        if (pProps2) {
+            VkPhysicalDeviceDriverProperties drv;
+            memset(&drv, 0, sizeof(drv));
+            drv.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
+            VkPhysicalDeviceProperties2 p2;
+            memset(&p2, 0, sizeof(p2));
+            p2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+            p2.pNext = &drv;
+            pProps2(devs[i], &p2);
+            p = p2.properties;
+            driverID = (uint32_t)drv.driverID;
+            snprintf(driverName, sizeof(driverName), "%s %s", drv.driverName, drv.driverInfo);
+        }
         char av[32], dv[32];
         vkver(p.apiVersion, av, sizeof(av));
         vkver(p.driverVersion, dv, sizeof(dv));
@@ -116,7 +133,9 @@ int main(int argc, char **argv) {
         printf("  type=%s apiVersion=%s driverVersion=%s vendorID=0x%04x deviceID=0x%04x driverID=0x%08x (%s)\n",
                p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? "integrated" :
                p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? "discrete" : "other",
-               av, dv, p.vendorID, p.deviceID, p.driverID, driver_id_name(p.driverID));
+               av, dv, p.vendorID, p.deviceID, driverID,
+               driverID == 0xFFFFFFFFu ? "未提供(Vulkan<1.2)" : driver_id_name(driverID));
+        if (driverName[0]) printf("  driver: %s\n", driverName);
         uint32_t ec = 0;
         if (pExts(devs[i], NULL, &ec, NULL) == VK_SUCCESS && ec > 0) {
             VkExtensionProperties *es = (VkExtensionProperties *)calloc(ec, sizeof(VkExtensionProperties));
