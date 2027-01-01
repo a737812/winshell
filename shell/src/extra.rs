@@ -956,33 +956,19 @@ mod tests {
 
 /// 彩色 LOGO（ANSI 24 位真彩渐变），由 `logo` 命令主动输出
 fn x_logo() -> (i32, String) {
+    // 克制版 LOGO：单一青绿色边框 + 白色字标，不再使用彩虹渐变色
+    let teal = "\u{1b}[38;2;64;224;200m";
+    let white = "\u{1b}[38;2;230;241;247m";
+    let dim = "\u{1b}[38;2;143;169;188m";
+    let reset = "\u{1b}[0m";
     let mut s = String::from("\r\n");
-    let lines = [
-        "  __      __  _   _____  _           _  _",
-        "  \\ \\    / / (_) |  __ \\| |         | || |",
-        "   \\ \\  / /   _  | |__) | |__   ___ | || |___",
-        "    \\ \\/ /   | | |  _  /| '_ \\ / _ \\| || / __|",
-        "     \\  /    | | | | \\ \\| | | |  __/| || \\__ \\",
-        "      \\/     |_| |_|  \\_\\_| |_|\\___||_||_|___/",
-    ];
-    let colors = [
-        (77u8, 214u8, 255u8),
-        (80, 200, 255),
-        (90, 180, 255),
-        (110, 160, 255),
-        (140, 140, 255),
-        (180, 120, 250),
-    ];
-    for (i, l) in lines.iter().enumerate() {
-        let c = colors[i % colors.len()];
-        s.push_str(&format!(
-            "\u{1b}[38;2;{};{};{}m{}\u{1b}[0m\r\n",
-            c.0, c.1, c.2, l
-        ));
-    }
-    s.push_str(&format!(
-        "\u{1b}[38;2;127;246;233m        WinShell v{}  ·  Windows on Android  ·  io.win\u{1b}[0m\r\n\r\n",
-        VERSION
-    ));
+    s.push_str(&format!("{teal}  +---------------------------------------------+{reset}\r\n"));
+    s.push_str(&format!("{teal}  |{reset}  {white}__        __ _       ____  _          _ _{reset}  {teal}|{reset}\r\n"));
+    s.push_str(&format!("{teal}  |{reset}  {white}\\ \\      / /(_)_ __ / ___|| |__   ___| | |{reset} {teal}|{reset}\r\n"));
+    s.push_str(&format!("{teal}  |{reset}  {white} \\ \\ /\\ / / | | '_ \\\\___ \\| '_ \\ / _ \\ | |{reset} {teal}|{reset}\r\n"));
+    s.push_str(&format!("{teal}  |{reset}  {white}  \\ V  V /  | | | | |___) | | | |  __/ | |{reset} {teal}|{reset}\r\n"));
+    s.push_str(&format!("{teal}  |{reset}  {white}   \\_/\\_/   |_|_| |_|____/|_| |_|\\___|_|_|{reset} {teal}|{reset}\r\n"));
+    s.push_str(&format!("{teal}  +---------------------------------------------+{reset}\r\n"));
+    s.push_str(&format!("{dim}          Windows on Android  ·  v{}  ·  io.win{reset}\r\n\r\n", VERSION));
     (0, s)
 }

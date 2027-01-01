@@ -54,6 +54,8 @@ class SetupActivity : Activity() {
     private var installedCount = 0
     private var totalCount = 0
     private var failed = 0
+    private lateinit var checklist: LinearLayout
+    private val compRows = ArrayList<Pair<ComponentStore.Comp, TextView>>()
 
     private val cBg = Color.parseColor("#0B1424")
     private val cCard = Color.parseColor("#12233A")
@@ -264,6 +266,11 @@ class SetupActivity : Activity() {
             ).apply { bottomMargin = dp(6) }
         }
         card.addView(progress)
+        checklist = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(8), 0, 0)
+        }
+        card.addView(checklist)
         installPanel.addView(card)
 
         val logCard = card()
@@ -359,17 +366,37 @@ class SetupActivity : Activity() {
             finishInstall()
             return
         }
+        // 组件清单：每个组件一行，实时更新 等待 → 安装中 → 完成/失败
+        checklist.removeAllViews()
+        compRows.clear()
+        for (c in todo) {
+            val tv = TextView(this).apply {
+                text = "○ ${c.type}  · 等待安装"
+                setTextColor(cDim)
+                textSize = 13f
+                setPadding(0, dp(3), 0, dp(3))
+            }
+            checklist.addView(tv)
+            compRows.add(Pair(c, tv))
+        }
         Thread({
             val sink: (String) -> Unit = { m -> runOnUiThread { appendLog(m.trimEnd('\r', '\n')) } }
             for ((idx, c) in todo.withIndex()) {
+                val row = compRows.getOrNull(idx)?.second
                 runOnUiThread {
                     statusText.text = "正在安装 ${c.type}（${idx + 1}/${todo.size}）…"
+                    row?.text = "⏳ ${c.type}  · 正在解压安装…"
+                    row?.setTextColor(cAccent)
                 }
                 appendLog("===== [${idx + 1}/${todo.size}] ${c.name} =====")
                 try {
                     store.install(c, sink)
                     installedCount++
                     appendLog("[完成] ${c.key}")
+                    runOnUiThread {
+                        row?.text = "● ${c.type}  · 已安装"
+                        row?.setTextColor(cOk)
+                    }
                 } catch (t: Throwable) {
                     failed++
                     var why = "${t.javaClass.simpleName}: ${t.message}"
@@ -379,6 +406,10 @@ class SetupActivity : Activity() {
                         cc = cc.cause
                     }
                     appendLog("[失败] ${c.key}: $why")
+                    runOnUiThread {
+                        row?.text = "✕ ${c.type}  · 安装失败"
+                        row?.setTextColor(cWarn)
+                    }
                 }
                 runOnUiThread { progress.progress = idx + 1 }
             }
