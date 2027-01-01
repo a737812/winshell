@@ -1315,7 +1315,38 @@ fn r_net(args: &[String]) -> (i32, String) {
     }
 }
 
-fn r_gpu(_args: &[String]) -> (i32, String) {
+fn run_native_helper(name: &str, args: &[String]) -> Option<(i32, String)> {
+    let dir = env::var("WINSHELL_NATIVE_LIB").ok()?;
+    let p = PathBuf::from(dir).join(name);
+    if !p.is_file() {
+        return None;
+    }
+    let mut c = Command::new(linker());
+    c.arg(&p);
+    c.args(args);
+    c.stdin(Stdio::null());
+    match c.output() {
+        Ok(o) => {
+            let mut out = String::from_utf8_lossy(&o.stdout).to_string();
+            let err = String::from_utf8_lossy(&o.stderr);
+            if !err.trim().is_empty() {
+                out.push_str("\n[stderr]\n");
+                out.push_str(&err);
+            }
+            Some((o.status.code().unwrap_or(-1), out.replace('\n', "\r\n")))
+        }
+        Err(_) => None,
+    }
+}
+
+fn r_gpu(args: &[String]) -> (i32, String) {
+    if args.first().map(|a| a.eq_ignore_ascii_case("probe")).unwrap_or(false) {
+        let rest: Vec<String> = args.iter().skip(1).cloned().collect();
+        return match run_native_helper("libvkprobe.so", &rest) {
+            Some(r) => r,
+            None => (1, "vkprobe 未内置（libvkprobe.so 不存在）\r\n".to_string()),
+        };
+    }
     let mut out = String::new();
     out.push_str("GPU / 图形栈状态\r\n================\r\n");
     let mut model = read_trim("/sys/class/kgsl/kgsl-3d0/gpu_model");
@@ -1357,6 +1388,7 @@ fn r_gpu(_args: &[String]) -> (i32, String) {
         out.push_str("Turnip 未安装：运行 component install turnip\r\n");
     }
     out.push_str("环境变量：VK_ICD_FILENAMES / VK_DRIVER_FILES 在启动 Wine 时自动指向 vulkan_icd.json\r\n");
+    out.push_str("输入 gpu probe 运行原生 Vulkan 探针（驱动/版本/扩展齐全度），gpu probe -v 列出全部扩展\r\n");
     (0, out)
 }
 

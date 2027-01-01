@@ -45,6 +45,15 @@ jobs:
           mkdir -p app/src/main/jniLibs/arm64-v8a
           cp shell/target/aarch64-linux-android/release/winsh app/src/main/jniLibs/arm64-v8a/libwinsh.so
 
+      - name: Build vkprobe (GPU diagnostics -> libvkprobe.so)
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          NDK="$(ls -d "$SDK"/ndk/* 2>/dev/null | tail -1)"
+          if [ -z "$NDK" ]; then NDK="$ANDROID_NDK_LATEST_HOME"; fi
+          CC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+          "$CC" -O2 -fPIE -pie -o app/src/main/jniLibs/arm64-v8a/libvkprobe.so tools/vkprobe.c -ldl
+          ls -la app/src/main/jniLibs/arm64-v8a/
+
       - name: Bundle built-in components (assets, offline install)
         run: |
           mkdir -p app/src/main/assets

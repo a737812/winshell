@@ -43,6 +43,7 @@ class Session(
         env["WINSHELL_DRIVE_E"] = prefix.driveE.absolutePath
         env["PATH"] = prefix.binDir.absolutePath + ":/system/bin:/system/xbin:/vendor/bin"
         env["WINSHELL_LINKER64"] = "/system/bin/linker64"
+        env["WINSHELL_NATIVE_LIB"] = nativeLibDir.absolutePath
         env["WINSHELL_PREFIX_BIN"] = prefix.binDir.absolutePath
         env["EXTERNAL_STORAGE"] = "/storage/emulated/0"
         env["WINSHELL_SHIZUKU"] = if (ShizukuBridge.hasPermission()) "1" else "0"
